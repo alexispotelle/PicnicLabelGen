@@ -421,6 +421,40 @@ h1 span{font-weight:300}
   <!-- CALC -->
   <div class="zone-section" id="section-CALC">
     <div class="form-panel">
+      <div class="mode-toggle mode-toggle-sub">
+        <button class="mode-btn active" data-cmode="classic" onclick="calcMode('classic')">🧮 Classique</button>
+        <button class="mode-btn" data-cmode="tu" onclick="calcMode('tu')">📦 TU → CU</button>
+      </div>
+      <div id="calc-tu" hidden>
+        <div class="form-grid">
+          <div class="field"><label>Taille PCB / TU</label>
+            <select id="TU-pcb" onchange="updateTU()"></select>
+          </div>
+          <div class="field" id="TU-pcb-other-wrap" hidden><label>PCB personnalisé</label>
+            <input type="number" id="TU-pcb-other" min="1" inputmode="numeric" placeholder="ex : 14" oninput="updateTU()">
+          </div>
+          <div class="field"><label>Nombre de TU</label>
+            <input type="number" id="TU-count" min="0" inputmode="numeric" placeholder="0" oninput="updateTU()">
+          </div>
+          <div class="field" style="flex:1 1 100%"><label>CU individuels (négatif = TU en plus, avec ce manque)</label>
+            <div style="display:flex;gap:8px">
+              <input type="text" id="TU-cu" inputmode="numeric" placeholder="0" autocomplete="off" oninput="this.value=this.value.replace(/[^\d-]/g,'').replace(/(?!^)-/g,'');updateTU()" style="flex:1">
+              <button type="button" class="calc-btn op" onclick="tuToggleSign()" title="Passer en négatif / positif" style="flex:0 0 56px;min-height:0">±</button>
+            </div>
+          </div>
+        </div>
+        <div class="preview-loc" style="margin-bottom:10px">
+          <span>Détail</span>
+          <code id="TU-detail" style="color:var(--text);font-size:clamp(.9rem,3.6vw,1.1rem);min-height:1.4em;word-break:break-all"></code>
+        </div>
+        <div class="preview-loc" style="margin-bottom:14px">
+          <span>Total CU</span>
+          <code id="TU-result" style="color:var(--calc);font-size:clamp(1.2rem,5vw,1.8rem);min-height:1.4em;word-break:break-all"></code>
+        </div>
+        <button class="calc-btn clear" onclick="resetTU()" style="width:100%;margin-bottom:14px;font-size:1rem">Effacer</button>
+        <div class="live-barcode-wrap" style="min-height:182px"><div id="live-TU"></div></div>
+      </div>
+      <div id="calc-classic">
       <div class="preview-loc" style="margin-bottom:10px">
         <span>Expression</span>
         <code id="calc-expr" style="color:var(--text);font-size:clamp(1rem,4vw,1.4rem);min-height:1.4em;word-break:break-all">0</code>
@@ -462,6 +496,7 @@ h1 span{font-weight:300}
         <button class="calc-btn eq" onclick="calcInput('=')">＝</button>
       </div>
       <div class="live-barcode-wrap" style="min-height:182px"><div id="live-CALC"></div></div>
+      </div>
     </div>
   </div>
 
@@ -1020,6 +1055,7 @@ function updateRC()       { const el=$('RC-num'); if(el){const v=parseInt(el.val
 let calcExpr = '';
 document.addEventListener('keydown', e => {
   if (!$('section-CALC')?.classList.contains('active')) return;
+  if (!$('calc-tu').hidden) return;
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   const map = {'Enter':'=','=':'=','Backspace':'back','Escape':'C','c':'C','C':'C'};
   const allowed = '0123456789+-*/.';
@@ -1047,6 +1083,66 @@ function updateCalc() {
   resEl.textContent = result;
   if (result) renderQR('live-CALC', result);
   else $('live-CALC').innerHTML = '';
+}
+
+// ── CALCULATRICE TU → CU ────────────────────────────────
+// Total CU = nombre de TU pleins × PCB + CU individuels. Un négatif (-n) = un TU supplémentaire
+// auquel il manque n CU (il compte PCB − n).
+const TU_PCBS = [4,6,8,10,12,16,18,20,24,48];
+const TU_KEY = 'calc-tu-pcb';
+function calcMode(m) {
+  $('calc-tu').hidden = m !== 'tu';
+  $('calc-classic').hidden = m === 'tu';
+  $('section-CALC').querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.cmode === m));
+  if (m === 'tu') updateTU();
+}
+function initTU() {
+  const sel = $('TU-pcb');
+  sel.innerHTML = TU_PCBS.map(n => `<option value="${n}">${n}</option>`).join('') + '<option value="other">Autre…</option>';
+  let saved = null; try { saved = localStorage.getItem(TU_KEY); } catch(e) {}
+  if (saved && TU_PCBS.includes(+saved)) sel.value = saved;
+  else if (saved && +saved > 0) { sel.value = 'other'; $('TU-pcb-other').value = saved; }
+  else sel.value = '12';
+}
+function tuPcb() {
+  const v = $('TU-pcb').value;
+  return v === 'other' ? (parseInt($('TU-pcb-other').value) || 0) : +v;
+}
+function updateTU() {
+  const other = $('TU-pcb').value === 'other';
+  $('TU-pcb-other-wrap').hidden = !other;
+  const pcb = tuPcb();
+  if (pcb > 0) { try { localStorage.setItem(TU_KEY, String(pcb)); } catch(e) {} }
+  const tu = Math.max(0, parseInt($('TU-count').value) || 0);
+  const cu = parseInt($('TU-cu').value, 10) || 0;
+  // Positif = CU en vrac ajoutés. Négatif = un TU de plus, entamé : il contient PCB − n CU.
+  const extra = cu < 0 ? Math.max(0, pcb + cu) : cu;
+  const hasInput = tu > 0 || cu !== 0;
+  const total = tu * pcb + extra;
+  let detail = '';
+  if (hasInput) {
+    const parts = [];
+    if (tu > 0) parts.push(`${tu} TU × ${pcb}`);
+    if (cu < 0) parts.push(tu > 0 ? `(${pcb} − ${-cu})` : `${pcb} − ${-cu}`);
+    else if (cu > 0) parts.push(String(cu));
+    detail = parts.join(' + ');
+  }
+  $('TU-detail').textContent = detail;
+  const result = hasInput ? String(total) : '';
+  $('TU-result').textContent = result;
+  if (result) renderQR('live-TU', result);
+  else $('live-TU').innerHTML = '';
+}
+// Le clavier numérique des téléphones n'a pas toujours de touche « − ».
+function tuToggleSign() {
+  const el = $('TU-cu'), v = parseInt(el.value, 10) || 0;
+  el.value = v ? String(-v) : '-';
+  if (v) updateTU();
+  el.focus();
+}
+function resetTU() {
+  $('TU-count').value = ''; $('TU-cu').value = '';
+  updateTU();
 }
 
 // ── SCAN ────────────────────────────────────────────────
@@ -2497,6 +2593,7 @@ window.addEventListener('load', () => {
 
   // Initial renders
   ZONES.forEach(z => { updateLoc(z); updatePut(z); updateBuf(z); updateNpl(z); });
+  initTU();
   updateOverflow();
   updateRC();
   renderQR('live-CONSOLIDATION', CFG.conso.qr);
