@@ -1155,7 +1155,7 @@ function resetTU() {
 const SCAN_OCR = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
 const SCAN_QR  = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';
 // mode de l'onglet 📷 : 'label' (étiquettes) ou 'date' (date d'un produit, à retirer ou non)
-const scan = { run: 0, slot: 'SCAN', stream: null, engine: null, qr: null, bd: undefined, chars: '', hist: [], t0: 0, photo: null };
+const scan = { run: 0, slot: 'SCAN', stream: null, engine: null, qr: null, bd: undefined, chars: '', hist: [], t0: 0, photo: null, queueLink: null };
 
 // Seuillage adaptatif (Bradley) : 1 = encre, 0 = fond. Un fond sombre
 // uniforme (rayonnage, papier coloré) reste du fond : seul le contraste local compte.
@@ -1721,10 +1721,28 @@ SCAN_READERS.LIBRE = {
   key: r => r.text || '', fill: scanTextFill,
 };
 
-// Onglet 📷 : tous les types. Un code complet (RC, OF, Buffer, Put, NPL, Consolidation) sur une ligne l'emporte,
+// File d'impression partagée : son QR code (📱 dans la file) porte le lien « …#z=… » → ses étiquettes
+// rejoignent la file de cet appareil. Le lien tout juste importé est ignoré jusqu'au retour sur l'onglet 📷 :
+// la caméra, rallumée devant le même écran, ne le réimporte pas en boucle.
+SCAN_READERS.QUEUE = {
+  code: t => { const link = queueLinkOf(t); return link && link.data !== scan.queueLink ? { link } : null; },
+  key: r => r.link ? r.link.enc + '=' + r.link.data : '',
+  fill: scanQueueFill,
+};
+function scanQueueFill(r) {
+  if (!r.link) return false;
+  scan.queueLink = r.link.data;
+  scanStop();
+  scanStatus('Import de la file…');
+  queueImportLink(r.link).then(n => { if (!n) scanResume(); }); // sinon la caméra revient à la fermeture de la file
+  return true;
+}
+
+// Onglet 📷 : tous les types. Le QR d'une file partagée d'abord, lu même hors du cadre.
+// Un code complet (RC, OF, Buffer, Put, NPL, Consolidation) sur une ligne l'emporte,
 // puis une localisation complète ; un Put court (« 1L ») seulement en dernier recours, s'il est
 // seul sur l'étiquette : le « 1-8 » d'une localisation Frozen n'est pas un Put « 1-B ».
-const SCAN_TYPES = { rc: 'RC', of: 'OVERFLOW', buf: 'BUF', put: 'PUT', npl: 'NPL', conso: 'CONSO', loc: 'ZLOC' };
+const SCAN_TYPES = { rc: 'RC', of: 'OVERFLOW', buf: 'BUF', put: 'PUT', npl: 'NPL', conso: 'CONSO', loc: 'ZLOC', queue: 'QUEUE' };
 function scanParseAny(lines) {
   for (const [type, f] of [['rc', t => scanParseNum(t, 'RC')], ['of', t => scanParseNum(t, 'OVERFLOW')], ['buf', scanParseBuf],
                            ['put', t => scanParsePut(t)], ['npl', scanParseNpl], ['conso', scanParseConso]]) {
@@ -1735,6 +1753,8 @@ function scanParseAny(lines) {
   return scanComplete(r) ? { ...r, kind: 'loc' } : { used: [] };
 }
 function scanCodeAny(text) {
+  // le lien d'une file ne doit jamais passer pour une étiquette (son base64 peut contenir « CONSO », « RC… »)
+  if (queueLinkOf(text)) { const r = SCAN_READERS.QUEUE.code(text); return r && { ...r, kind: 'queue' }; }
   for (const [type, f] of [['loc', scanParseCode], ['put', t => scanParsePut(t)], ['buf', scanParseBuf], ['npl', scanParseNpl],
                            ['rc', t => scanParseNum(t, 'RC')], ['of', t => scanParseNum(t, 'OVERFLOW')], ['conso', scanParseConso]]) {
     const r = f(text);
@@ -1746,6 +1766,8 @@ SCAN_READERS.ANY = {
   hint: 'Cadrez l\'étiquette dans le rectangle',
   chars: scanLetters(['ZLOC', 'PUT', 'BUF', 'NPL', 'CONSO', 'RC', 'OVERFLOW'].map(k => SCAN_READERS[k].chars).join('')),
   parse: scanParseAny, code: scanCodeAny,
+  // lu dans toute l'image : le QR d'une file, affiché sur un écran, est grand et dense, il ne tient pas dans le cadre
+  anywhere: t => queueLinkOf(t) ? scanCodeAny(t) : null,
   key: r => r.kind ? SCAN_READERS[SCAN_TYPES[r.kind]].key(r) : '',
   fill: r => !!r.kind && SCAN_READERS[SCAN_TYPES[r.kind]].fill(r),
   // toutes les lignes lues sans rien de complet : un Put court, seul texte de l'étiquette ?
@@ -1794,6 +1816,14 @@ async function scanRead(canvas, opts) {
   for (const c of await scanCodes(canvas, img)) {
     const res = R.code(c.value);
     if (res) return { res, text: c.kind + ' ' + c.value, exact: true };
+  }
+  // codes lisibles hors du cadre (QR d'une file) : on cherche aussi dans l'image entière
+  if (R.anywhere && opts.full) {
+    const f = opts.full();
+    for (const c of await scanCodes(f, f.getContext('2d').getImageData(0, 0, f.width, f.height))) {
+      const res = R.anywhere(c.value);
+      if (res) return { res, text: c.kind + ' ' + c.value, exact: true };
+    }
   }
   let { bin, g } = R.dark ? scanBinarizeDark(img) : scanBinarize(img);
   if (opts.dots) { const j = scanJoinDots(bin, w, h); if (!j) return { res: R.parse([]), text: '' }; ({ bin, g } = j); }
@@ -1873,6 +1903,13 @@ function scanGrab(v) {
   c.getContext('2d', { willReadFrequently: true }).drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
   return c;
 }
+// L'image entière de la vidéo, 1280 px au plus : assez pour un QR dense tenu à bout de bras
+function scanGrabFull(v) {
+  const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+  c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+  c.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0, c.width, c.height);
+  return c;
+}
 
 function scanStop() {
   scan.run++;
@@ -1888,6 +1925,8 @@ function scanClose() {
 function scanToggle(slot) { if (scanHost(slot).hidden) scanStart(slot); else scanClose(); }
 // À l'ouverture de l'onglet 📷 : la caméra, sauf si une photo est en cours de lecture
 function scanOpen() { if (!scan.stream && scan.photo !== scan.run) scanStart('SCAN'); }
+// Après l'import d'une file : la caméra se rallume si l'on est toujours sur l'onglet 📷
+function scanResume() { if (scan.slot === 'SCAN' && $('section-SCAN').classList.contains('active')) scanOpen(); }
 // Place le bloc caméra + photo là où l'on scanne
 function scanMount(slot) {
   const host = scanHost(slot), live = $('scan-live');
@@ -1946,7 +1985,8 @@ async function scanLoop(run) {
       let r = null;
       // date : une image sur deux lue comme une impression en points
       const dots = !!R.dots && frame++ % 2 === 1;
-      try { r = await scanRead(scanGrab(v), { minGlyph: R.minGlyph || 0.05, maxLines: 8, dots }); } catch (e) {}
+      const full = R.anywhere ? () => scanGrabFull(v) : null;
+      try { r = await scanRead(scanGrab(v), { minGlyph: R.minGlyph || 0.05, maxLines: 8, dots, full }); } catch (e) {}
       if (run !== scan.run) return;
       if (r) {
         const code = R.key(r.res);
@@ -2072,7 +2112,7 @@ function switchZone(zone) {
   document.querySelector('.tab[data-zone="'+zone+'"]').classList.add('active');
   if (CFG.zones[zone]) restoreMode(zone);
   scanClose();
-  if (zone === 'SCAN') scanOpen();
+  if (zone === 'SCAN') { scan.queueLink = null; scanOpen(); } // retour sur l'onglet : une file déjà lue se relit
   if (zone === 'JOUR') dayShift(0);
 }
 
@@ -2207,7 +2247,7 @@ function queueRender() {
     : '<div class="queue-empty">File vide</div>';
 }
 function queueOpen()  { $('queue-overlay').classList.add('open'); }
-function queueClose() { $('queue-overlay').classList.remove('open'); $('queue-share-link').hidden = true; }
+function queueClose() { $('queue-overlay').classList.remove('open'); $('queue-share-link').hidden = true; scanResume(); }
 
 function queuePrint() {
   if (!printQueue.length) return;
@@ -2310,20 +2350,17 @@ async function queueQR() {
   if (!url) { toast('Rien à partager'); return; }
   const box = $('queue-qr'), note = $('queue-qr-note');
   box.innerHTML = '';
-  if (shareIsLocal()) {
-    // un QR file:// ou localhost se scanne, mais le téléphone n'a aucune page à ouvrir
-    note.textContent = 'Appli ouverte en local : un autre appareil ne pourrait pas ouvrir ce QR code. '
-      + 'Ouvrez la version en ligne, ou indiquez son adresse dans CFG.appUrl.';
-  } else {
-    try {
-      // niveau L : le QR le moins dense, un écran n'abîme pas le code comme une étiquette
-      new QRCode(box, { text:url, width:1024, height:1024, colorDark:'#000', colorLight:'#fff', correctLevel:QRCode.CorrectLevel.L });
-    } catch(e) { toast('Trop d\'étiquettes pour un QR code : utilisez le lien'); return; }
-    box.removeAttribute('title'); // la bibliothèque y met le lien entier
-    const n = printQueue.filter(i => i.spec).length, orphans = printQueue.length - n;
-    note.textContent = n + ' étiquette(s) · s\'ouvre sur ' + shareBase().split('/')[2]
-      + (orphans ? ` · ${orphans} trop ancienne(s) ignorée(s)` : '');
-  }
+  try {
+    // niveau L : le QR le moins dense, un écran n'abîme pas le code comme une étiquette
+    new QRCode(box, { text:url, width:1024, height:1024, colorDark:'#000', colorLight:'#fff', correctLevel:QRCode.CorrectLevel.L });
+  } catch(e) { toast('Trop d\'étiquettes pour un QR code : utilisez le lien'); return; }
+  box.removeAttribute('title'); // la bibliothèque y met le lien entier
+  const n = printQueue.filter(i => i.spec).length, orphans = printQueue.length - n;
+  // appli en local (file://, localhost) : l'appareil photo n'aurait aucune page à ouvrir, l'onglet 📷 lit quand même la file
+  note.textContent = n + ' étiquette(s) · '
+    + (shareIsLocal() ? 'appli en local : à scanner depuis l\'onglet 📷 de l\'appli'
+                      : 'onglet 📷 de l\'appli, ou appareil photo (s\'ouvre sur ' + shareBase().split('/')[2] + ')')
+    + (orphans ? ` · ${orphans} trop ancienne(s) ignorée(s)` : '');
   $('queue-qr-overlay').classList.add('open');
 }
 function queueQRClose() { $('queue-qr-overlay').classList.remove('open'); }
@@ -2345,30 +2382,37 @@ function appShareOpen() {
   }
   $('queue-qr-overlay').classList.add('open');
 }
-async function queueImportFromHash() {
-  const m = location.hash.match(/^#([qz])=(.+)$/);
-  if (!m) return;
-  history.replaceState(null, '', location.pathname + location.search);
+// Lien de partage d'une file, ou le texte de son QR code : « …#z=… » ou « …#q=… » → { enc, data }, sinon null.
+// L'adresse devant le # importe peu : l'onglet 📷 lit aussi le QR d'une appli ouverte en local.
+function queueLinkOf(text) {
+  const m = String(text || '').trim().match(/#([qz])=([\w-]+)$/);
+  return m && { enc: m[1], data: m[2] };
+}
+// Ajoute à la file les étiquettes d'un lien de partage → nombre reçu (ajoutées + déjà là), 0 si illisible
+async function queueImportLink(link) {
   let specs = [];
   try {
-    let bytes = b64urlDecode(m[2]);
-    if (m[1] === 'z') bytes = await pipeBytes(bytes, new DecompressionStream('deflate-raw'));
+    let bytes = b64urlDecode(link.data);
+    if (link.enc === 'z') bytes = await pipeBytes(bytes, new DecompressionStream('deflate-raw'));
     specs = queueDecode(new TextDecoder().decode(bytes));
   } catch(e) {}
-  if (!specs.length) { toast('Lien de partage illisible'); return; }
-  let added = 0, dup = 0, i = 0;
-  const next = () => {
-    if (i >= specs.length) {
-      queueSave(); queueRender();
-      toast(added + ' étiquette(s) importée(s)' + (dup ? ' · ' + dup + ' doublon(s) ignoré(s)' : ''));
-      if (added || dup) queueOpen();
-      return;
-    }
-    const sp = specs[i++];
-    if (queueHas(sp)) { dup++; next(); return; }
-    specCanvas(sp, cv => { if (queuePush(sp, cv)) added++; next(); });
-  };
-  next();
+  if (!specs.length) { toast('Lien de partage illisible'); return 0; }
+  let added = 0, dup = 0;
+  for (const sp of specs) {
+    if (queueHas(sp)) { dup++; continue; }
+    const cv = await new Promise(ok => specCanvas(sp, ok));
+    if (queuePush(sp, cv)) added++;
+  }
+  queueSave(); queueRender();
+  toast(added + ' étiquette(s) importée(s)' + (dup ? ' · ' + dup + ' doublon(s) ignoré(s)' : ''));
+  if (added || dup) queueOpen();
+  return added + dup;
+}
+function queueImportFromHash() {
+  const link = queueLinkOf(location.hash);
+  if (!link) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  queueImportLink(link);
 }
 
 // ── HTML BUILDER ────────────────────────────────────────
