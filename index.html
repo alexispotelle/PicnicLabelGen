@@ -209,6 +209,14 @@ h1 span{font-weight:300}
 /* QR */
 .live-barcode-wrap{background:#fff;border-radius:12px;padding:16px;display:flex;justify-content:center;align-items:center;min-height:172px}
 .live-barcode-wrap canvas,.live-barcode-wrap img{display:block}
+/* Note facultative d'une localisation : en bas à droite du QR, comme sur l'étiquette */
+.loc-note .field{flex:1 1 80px}
+.note-clear{flex:0 0 44px;align-self:flex-end;min-height:44px;border:1px solid var(--border);border-radius:8px;
+  background:transparent;color:var(--muted);font-size:1rem;cursor:pointer}
+.note-clear:active{opacity:.6}
+.loc-live{gap:16px}
+.live-note{align-self:flex-end;font-family:var(--mono);font-weight:700;font-size:1.05rem;color:#000;white-space:nowrap}
+.live-note:empty{display:none}
 
 /* SECTIONS */
 .zone-section{display:none}.zone-section.active{display:block}
@@ -614,6 +622,18 @@ function locCode(z) {
   const p = CFG.zones[z].prefix;
   return `${p}-${val(p+'-allee')}-${pad(val(p+'-etag'),3)}-${pad(val(p+'-rayon'),2)}-${val(p+'-section')}`;
 }
+// Note facultative des étiquettes de localisation : « 250 mm - 12 CU », « 250 mm », « 3 TU »… ou rien
+function locNote(z) {
+  const p = CFG.zones[z].prefix;
+  const num = id => { const n = parseFloat(String(val(id)).replace(',', '.')); return n > 0 ? String(n).replace('.', ',') : ''; };
+  const mm = num(p+'-note-mm'), qte = num(p+'-note-qte');
+  return [mm && mm + ' mm', qte && qte + ' ' + val(p+'-note-unit')].filter(Boolean).join(' - ');
+}
+function clearLocNote(z) {
+  const p = CFG.zones[z].prefix;
+  $(p+'-note-mm').value = ''; $(p+'-note-qte').value = '';
+  updateLoc(z);
+}
 function putCode(z) {
   const p = CFG.zones[z].prefix;
   return `${p}-PUT-${val(p+'-put-x')}-${val(p+'-put-lettre')}`;
@@ -631,7 +651,7 @@ function rcCode() {
 }
 
 // ── UPDATERS ────────────────────────────────────────────
-function updateLoc(z)  { const p=CFG.zones[z].prefix, el=$(p+'-etag'); if(el){const v=parseInt(el.value)||1; if(v>200){el.value=200;} else if(v<1){el.value=1;}} const c=locCode(z); $('preview-'+z).textContent=c; renderQR('live-'+z+'-loc', c); }
+function updateLoc(z)  { const p=CFG.zones[z].prefix, el=$(p+'-etag'); if(el){const v=parseInt(el.value)||1; if(v>200){el.value=200;} else if(v<1){el.value=1;}} const c=locCode(z); $('preview-'+z).textContent=c; renderQR('live-'+z+'-loc', c); const n=$('live-'+z+'-note'); if(n) n.textContent=locNote(z); }
 function updatePut(z) {
   const c = putCode(z);
   $('preview-'+z+'-put').textContent = c;
@@ -712,17 +732,18 @@ function printLibre() {
   specCanvas(specLibre(), canvas => { if (canvas) printCanvas(canvas); });
 }
 // ── SPECS D'ÉTIQUETTE ───────────────────────────────────
-// Une étiquette se résume à {k: type, c: code} (+ t1/t2 pour Libre).
+// Une étiquette se résume à {k: type, c: code} (+ t1/t2 pour Libre, + n la note d'une localisation).
 // Tout le rendu part de cette recette : c'est ce qui permet de la
 // partager par lien et de la régénérer à l'identique ailleurs.
-const specLoc       = z => ({ k:'lr', c:$('preview-'+z).textContent });
-const specLocPick   = z => ({ k:'lp', c:$('preview-'+z).textContent });
-// Toutes les sections de l'étagère affichée : une étiquette par valeur de Section (…1 … …9)
+const withNote      = (spec, n) => n ? { ...spec, n } : spec;
+const specLoc       = z => withNote({ k:'lr', c:$('preview-'+z).textContent }, locNote(z));
+const specLocPick   = z => withNote({ k:'lp', c:$('preview-'+z).textContent }, locNote(z));
+// Toutes les sections de l'étagère affichée : une étiquette par valeur de Section (…1 … …9), la même note sur chacune
 // ks : le ou les types voulus pour chaque section ('lr' Repl, 'lp' Pick, les deux = Dual)
 const specsLocAll = (z, ...ks) => {
-  const p = CFG.zones[z].prefix;
+  const p = CFG.zones[z].prefix, n = locNote(z);
   const base = `${p}-${val(p+'-allee')}-${pad(val(p+'-etag'),3)}-${pad(val(p+'-rayon'),2)}`;
-  return CFG.zones[z].loc.sections.flatMap(sec => ks.map(k => ({ k, c:`${base}-${sec}` })));
+  return CFG.zones[z].loc.sections.flatMap(sec => ks.map(k => withNote({ k, c:`${base}-${sec}` }, n)));
 };
 // Put Section, deux formats : 'pu' l'étiquette (rendu Buffer Étagère),
 // 'pa' la page A4 paysage (rendu Buffer Pallet)
@@ -749,7 +770,8 @@ const specLibre     = () => ({ k:'li', c:($('LIBRE-text').value || '').toUpperCa
 
 function specCanvas(spec, cb) {
   if (!spec) { cb(null); return; }
-  if (spec.k === 'lp') return locPickCanvas(spec.c, cb);
+  if (spec.k === 'lp') return locPickCanvas(spec.c, cb, spec.n);
+  if (spec.k === 'lr') return qrWithLabelCanvas(spec.c, cb, spec.n);
   if (spec.k === 'be') return bufEtagPickCanvas(spec.c, cb);
   if (spec.k === 'pu') return putPickCanvas(spec.c, cb);
   if (spec.k === 'pa') return bufPalletCanvas(spec.c, cb);
@@ -759,14 +781,14 @@ function specCanvas(spec, cb) {
   return qrWithLabelCanvas(spec.c, cb);
 }
 function specName(spec) {
-  if (spec.k === 'lr') return spec.c + ' · Repl';
-  if (spec.k === 'lp') return spec.c + ' · Pick';
+  if (spec.k === 'lr') return spec.c + ' · Repl' + (spec.n ? ' · ' + spec.n : '');
+  if (spec.k === 'lp') return spec.c + ' · Pick' + (spec.n ? ' · ' + spec.n : '');
   if (spec.k === 'pa') return spec.c + ' · A4';
   if (spec.k === 'li') return spec.c || [spec.t1, spec.t2].filter(Boolean).join(' ') || 'Libre';
   return spec.c;
 }
 // Même clé = même étiquette : c'est ce qui sert à refuser les doublons dans la file
-function specKey(spec) { return JSON.stringify([spec.k, spec.c, spec.t1 || '', spec.t2 || '']); }
+function specKey(spec) { return JSON.stringify([spec.k, spec.c, spec.t1 || '', spec.t2 || '', spec.n || '']); }
 
 // ── SHARED CANVAS / PRINT ───────────────────────────────
 // Rend un QR hors écran : le dessin ne dépend plus des QR affichés.
@@ -786,11 +808,35 @@ function specQR(text, size, cb) {
   else src.onload = done;
 }
 
-function qrWithLabelCanvas(code, cb) {
-  const scale = 3, pad = 14, qrSize = 150, gutter = 24, fontSize = 48 * scale;
+// Mesure d'un texte : largeur et hauteur réelle des glyphes (a au-dessus de la ligne de base, d en dessous)
+function textBox(ctx, text, size) {
+  ctx.font = `bold ${size}px monospace`;
+  const m = ctx.measureText(text);
+  return { size, w: m.width, a: m.actualBoundingBoxAscent || size * 0.72, d: m.actualBoundingBoxDescent || 0 };
+}
+// Note d'une localisation : 20 % de la hauteur de l'étiquette, réduite pour tenir sous le texte
+// (14 % au moins : plus longue, l'étiquette s'élargit plutôt que de la rendre illisible)
+function noteBox(ctx, note, maxW, innerH) {
+  const full = textBox(ctx, note, 100);
+  return textBox(ctx, note, Math.floor(Math.max(innerH * 0.14, Math.min(innerH * 0.2, maxW / full.w * 100))));
+}
+// Texte principal et note dessous, centrés l'un sur l'autre ; le bloc centré dans la hauteur
+function drawWithNote(ctx, main, note, xCenter, yTop, innerH) {
+  const gap = Math.max(note.a + note.d, innerH * 0.12);
+  const y0 = yTop + (innerH - (main.a + main.d) - gap - (note.a + note.d)) / 2;
+  ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.font = `bold ${main.size}px monospace`; ctx.fillText(main.text, xCenter, y0 + main.a);
+  ctx.font = `bold ${note.size}px monospace`; ctx.fillText(note.text, xCenter, y0 + main.a + main.d + gap + note.a);
+}
+
+// note : seulement pour le Repl d'une localisation, sous le code, en bas à droite du QR
+function qrWithLabelCanvas(code, cb, note) {
+  const scale = 3, pad = 14, qrSize = 150, gutter = 24, fontSize = 48 * scale, innerH = qrSize * scale;
   const tmpCtx = document.createElement('canvas').getContext('2d');
-  tmpCtx.font = `bold ${fontSize}px monospace`;
-  const textW = code ? tmpCtx.measureText(code).width + gutter * scale : 0;
+  const main = { ...textBox(tmpCtx, code || '', fontSize), text: code };
+  const nb = note && code ? { ...noteBox(tmpCtx, note, main.w, innerH), text: note } : null;
+  const blockW = Math.max(main.w, nb ? nb.w : 0);
+  const textW = code ? blockW + gutter * scale : 0;
   const canvas = document.createElement('canvas');
   canvas.width  = pad * 2 * scale + qrSize * scale + textW;
   canvas.height = pad * 2 * scale + qrSize * scale;
@@ -798,10 +844,12 @@ function qrWithLabelCanvas(code, cb) {
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
   const doRender = src => {
     ctx.drawImage(src, pad * scale, pad * scale, qrSize * scale, qrSize * scale);
-    if (code) {
+    const xText = pad * scale + qrSize * scale + gutter * scale;
+    if (nb) drawWithNote(ctx, main, nb, xText + blockW / 2, pad * scale, innerH);
+    else if (code) {
       ctx.fillStyle = '#000'; ctx.font = `bold ${fontSize}px monospace`;
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText(code, pad * scale + qrSize * scale + gutter * scale, pad * scale + qrSize * scale / 2);
+      ctx.fillText(code, xText, pad * scale + qrSize * scale / 2);
     }
     cb(canvas);
   };
@@ -862,7 +910,8 @@ function printBuf(z) { const t=bufMode[z], spec={k:t==='pallet'?'bp':'q', c:$('p
 // NPL
 function printNpl(z) { specCanvas(specNpl(z), cv=>{if(cv)printCanvas(cv);}); }
 // LOC PICK
-function locPickCanvas(code, cb) {
+// note : facultative, sous le rayon-section, à droite du QR (du trait en Chill)
+function locPickCanvas(code, cb, note) {
   // code : <P>-<allée>-<étagère 3c>-<rayon 2c>-<section>
   // lu par la fin : l'allée peut contenir des tirets (0-ERG-B)
   const f = code.split('-'), section = f.pop(), rayon2 = f.pop(), etag3 = f.pop(), p = f.shift(), allee = f.join('-');
@@ -882,8 +931,9 @@ function locPickCanvas(code, cb) {
   tmp.font = `bold ${labelFontSize}px monospace`;
   const wEtag = tmp.measureText(etagStr).width;
   const leftW = Math.max(wZA, wEtag);
-  tmp.font = `bold ${bigFontSize}px monospace`;
-  const wBig = tmp.measureText(rayonSec).width;
+  const big = { ...textBox(tmp, rayonSec, bigFontSize), text: rayonSec };
+  const nb = note ? { ...noteBox(tmp, note, big.w, innerH), text: note } : null;
+  const wBig = Math.max(big.w, nb ? nb.w : 0);
 
   const isChill = p === 'CH';
   const sepW = 4 * scale;
@@ -911,8 +961,11 @@ function locPickCanvas(code, cb) {
     } else {
       ctx.drawImage(src, xMid, yTop, qrSize * scale, qrSize * scale);
     }
-    ctx.font = `bold ${bigFontSize}px monospace`;
-    ctx.fillText(rayonSec, xBigCenter, yTop + innerH / 2);
+    if (nb) drawWithNote(ctx, big, nb, xBigCenter, yTop, innerH);
+    else {
+      ctx.font = `bold ${bigFontSize}px monospace`;
+      ctx.fillText(rayonSec, xBigCenter, yTop + innerH / 2);
+    }
     cb(canvas);
   };
 
@@ -2302,9 +2355,10 @@ function queueEncode() {
   const e = v => encodeURIComponent(v || '').replace(/~/g, '%7E');
   const specs = printQueue.map(i => i.spec).filter(Boolean);
   if (!specs.length) return '';
+  // la note d'une localisation en 3e champ, seulement si elle existe : une version précédente l'ignore
   const body = specs.map(sp => sp.k === 'li'
     ? ['li', e(sp.c), e(sp.t1), e(sp.t2)].join('~')
-    : [sp.k, e(sp.c)].join('~')).join('|');
+    : [sp.k, e(sp.c)].concat(sp.n ? [e(sp.n)] : []).join('~')).join('|');
   return '1|' + body;
 }
 function queueDecode(text) {
@@ -2314,7 +2368,7 @@ function queueDecode(text) {
   return parts.filter(Boolean).map(seg => {
     const f = seg.split('~');
     return f[0] === 'li' ? { k:'li', c:d(f[1]), t1:d(f[2]), t2:d(f[3]) }
-                         : { k:f[0], c:d(f[1]) };
+                         : withNote({ k:f[0], c:d(f[1]) }, (f[0] === 'lr' || f[0] === 'lp') && d(f[2]));
   }).filter(sp => sp.c || sp.t1 || sp.t2);
 }
 function queueShareUrl() {
@@ -2452,8 +2506,14 @@ function buildZone(z) {
     <div class="sub-form active" id="${z}-loc">
       ${makeScan(z+'-loc')}
       <div class="form-grid">${etagFields}</div>
+      <div class="form-grid loc-note">
+        ${makeField('Note · mm',  `<input type="number" id="${p}-note-mm" min="0" step="any" inputmode="decimal" placeholder="—" oninput="updateLoc('${z}')">`)}
+        ${makeField('Note · qté', `<input type="number" id="${p}-note-qte" min="0" step="any" inputmode="decimal" placeholder="—" oninput="updateLoc('${z}')">`)}
+        ${makeField('Unité',      makeSelect(p+'-note-unit', ['CU', 'TU'], `updateLoc('${z}')`))}
+        <button class="note-clear" onclick="clearLocNote('${z}')" title="Effacer la note" aria-label="Effacer la note">✕</button>
+      </div>
       ${makePreview('preview-'+z, col, 'Localisation')}
-      ${makeLive('live-'+z+'-loc')}
+      <div class="live-barcode-wrap loc-live"><div id="live-${z}-loc"></div><div class="live-note" id="live-${z}-note"></div></div>
       <div style="display:flex;gap:8px;margin-top:12px">
         ${z !== 'FROZEN' ? `<button onclick="printLoc('${z}')" class="btn-print" style="flex:1;padding:12px;border:none;border-radius:10px;background:var(--border);color:var(--text);font-family:var(--sans);font-size:.9rem;font-weight:700;cursor:pointer">🖨 Replenishment</button>` : ''}
         <button onclick="printLocPick('${z}')" class="btn-print" style="flex:1;padding:12px;border:none;border-radius:10px;background:var(--border);color:var(--text);font-family:var(--sans);font-size:.9rem;font-weight:700;cursor:pointer">🖨 Pick</button>
