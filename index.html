@@ -31,10 +31,12 @@ const CFG = {
     },
     CHILL: {
       prefix:'CH', color:'--chill', npl:'CHILLEDNPL',
-      flowRack:40,   // bouton « Flow Rack » des localisations : met cette taille (cm) en note
+      // bouton « Flow Rack » des localisations : met cette taille (cm) en note
+      // et limite les listes Rayon / Section à celles-ci
+      flowRack:{ cm:40, rayons:['1','4','7','12'], sections:range(1,5) },
       loc:{ allees:['K','L','M','N','O','P','Q','R','ES'], rayons:[...range(1,14)], sections:range(1,9) },
       put:{ x:['1','2','3','4'], lettres:['L','M','N','O','J','K'] },
-      buf:{ etag:{  xx1:['1','2'], xxx:range(1,44), xx2:['1','5','9','13'] },
+      buf:{ etag:{  xx1:['1','2','98'], xxx:range(1,44), xx2:['1','5','9','13'] },
             pallet:{ xx1:['1'], xx2:[...range(1,30),'98','99'] } 
           },
     },
@@ -46,6 +48,8 @@ const CFG = {
     },
   },
   overflow:{ min:1, max:99999999, pad:8 },
+  // Buffer Étagère : rayons du lot « Rayons 1 et 9 » (impression et file), toutes zones
+  bufEtagLot:['1','9'],
   // Note des localisations : tailles proposées en cm (de min à max, de pas en pas)
   noteCm:{ min:5, max:130, pas:5 },
   // Consolidation : une affiche A4 paysage par titre, même QR code et même texte en bas pour toutes
@@ -180,7 +184,7 @@ h1 span{font-weight:300}
 .buf-btn.active{background:rgba(129,140,248,.2);color:var(--buf)}
 
 /* SUFFIXE -1 */
-.suffix-row{display:flex;margin-bottom:14px}
+.suffix-row{display:flex;gap:8px;margin-bottom:14px}
 .suffix-btn{flex:1;min-height:44px;padding:10px;border:1px solid rgba(129,140,248,.25);border-radius:8px;
   background:rgba(129,140,248,.08);color:var(--muted);font-family:var(--sans);font-size:.78rem;font-weight:700;cursor:pointer;transition:all .2s}
 .suffix-btn:active{opacity:.7}
@@ -637,23 +641,52 @@ function clearLocNote(z) {
   $(p+'-note-cm').value = '';
   updateLoc(z);
 }
-// Flow Rack (Chill) : actif, la taille de la note est fixée à CFG.zones[z].flowRack cm
+// Flow Rack (Chill) : actif, la taille de la note est fixée à CFG.zones[z].flowRack.cm cm
+// et les listes Rayon / Section se limitent à celles du Flow Rack
 function setFlowRack(z, on) {
   const p = CFG.zones[z].prefix, btn = $(p+'-flowrack'), cm = $(p+'-note-cm');
   if (!btn) return;
   const was = btn.classList.contains('active');
   btn.classList.toggle('active', on);
   btn.setAttribute('aria-pressed', on);
-  btn.textContent = on ? `✓ Flow Rack · ${CFG.zones[z].flowRack} cm` : '＋ Flow Rack';
+  btn.textContent = on ? `✓ Flow Rack · ${CFG.zones[z].flowRack.cm} cm` : '＋ Flow Rack';
   cm.disabled = on;
-  if (on) cm.value = CFG.zones[z].flowRack;
+  if (on) cm.value = CFG.zones[z].flowRack.cm;
   else if (was) cm.value = '';
+  if (on !== was) setLocLists(z);
 }
+// Rayons et sections proposés : ceux du Flow Rack s'il est actif, sinon ceux de la zone
+function locLists(z) {
+  const c = CFG.zones[z];
+  return flowRackOn(z) ? c.flowRack : c.loc;
+}
+// Remplit les listes Rayon / Section (la valeur affichée reste si elle existe encore)
+function setLocLists(z) {
+  const p = CFG.zones[z].prefix, L = locLists(z);
+  [[p+'-rayon', L.rayons], [p+'-section', L.sections]].forEach(([id, arr]) => {
+    const el = $(id), v = el.value;
+    el.innerHTML = makeOpts(arr);
+    if (arr.includes(v)) el.value = v;
+  });
+  $(p+'-all-head').innerHTML = allSectionsHead(L.sections);
+}
+const allSectionsHead = secs =>
+  `<strong>Toutes les sections (${secs.length})</strong><span>…-${secs[0]} → …-${secs[secs.length - 1]}</span>`;
 function toggleFlowRack(z) {
   setFlowRack(z, !flowRackOn(z));
   updateLoc(z);
 }
 const flowRackOn = z => !!$(CFG.zones[z].prefix+'-flowrack')?.classList.contains('active');
+// QR sur Pick (Chill) : l'étiquette Pick porte un trait entre l'étagère et le rayon-section ;
+// actif, le QR code de la loc à la place, comme en Ambiant (type 'lq' au lieu de 'lp')
+const pickQROn = z => !!$(CFG.zones[z].prefix+'-pickqr')?.classList.contains('active');
+function togglePickQR(z) {
+  const btn = $(CFG.zones[z].prefix+'-pickqr'), on = !pickQROn(z);
+  btn.classList.toggle('active', on);
+  btn.setAttribute('aria-pressed', on);
+  btn.textContent = on ? '✓ QR sur Pick' : '＋ QR sur Pick';
+}
+const pickKind = z => pickQROn(z) ? 'lq' : 'lp';
 // Date imprimée en haut d'une étiquette de loc avec une note de taille (pas en Flow Rack) :
 // le jour de l'ajout à la file d'impression, ou de l'impression directe (jj/mm/aaaa)
 const locDate = z => locNote(z) && !flowRackOn(z) ? new Date().toLocaleDateString('fr-FR') : '';
@@ -772,13 +805,15 @@ function printLibre() {
 // partager par lien et de la régénérer à l'identique ailleurs.
 const withNote      = (spec, n, d) => n ? (d ? { ...spec, n, d } : { ...spec, n }) : spec;
 const specLoc       = z => withNote({ k:'lr', c:$('preview-'+z).textContent }, locNote(z), locDate(z));
-const specLocPick   = z => withNote({ k:'lp', c:$('preview-'+z).textContent }, locNote(z), locDate(z));
+const specLocPick   = z => withNote({ k:pickKind(z), c:$('preview-'+z).textContent }, locNote(z), locDate(z));
 // Toutes les sections de l'étagère affichée : une étiquette par valeur de Section (…1 … …9), la même note sur chacune
-// ks : le ou les types voulus pour chaque section ('lr' Repl, 'lp' Pick, les deux = Dual)
+// ks : le ou les types voulus pour chaque section ('lr' Repl, 'lp' Pick, les deux = Dual) ;
+// 'lp' devient 'lq' (Pick avec QR) si le bouton QR sur Pick est actif
 const specsLocAll = (z, ...ks) => {
   const p = CFG.zones[z].prefix, n = locNote(z), d = locDate(z);
   const base = `${p}-${val(p+'-allee')}-${pad(val(p+'-etag'),3)}-${pad(val(p+'-rayon'),2)}`;
-  return CFG.zones[z].loc.sections.flatMap(sec => ks.map(k => withNote({ k, c:`${base}-${sec}` }, n, d)));
+  ks = ks.map(k => k === 'lp' ? pickKind(z) : k);
+  return locLists(z).sections.flatMap(sec => ks.map(k => withNote({ k, c:`${base}-${sec}` }, n, d)));
 };
 // Put Section, deux formats : 'pu' l'étiquette (rendu Buffer Étagère),
 // 'pa' la page A4 paysage (rendu Buffer Pallet)
@@ -792,10 +827,11 @@ const specsPutAll = (z, k = 'pu') => {
 const specNpl       = z => ({ k:'np', c:CFG.zones[z].npl });
 const specBufEtag   = z => ({ k:'be', c:$('preview-'+z+'-buf-etag').textContent });
 // Tous les rayons de l'étagère affichée : une étiquette par valeur de Rayon (…-01, …-05, …-09, …-13)
-const specsBufEtagAll = z => {
+// rayons : seulement ceux-ci (CFG.bufEtagLot pour le lot « Rayons 1 et 9 »)
+const specsBufEtagAll = (z, rayons = CFG.zones[z].buf.etag.xx2) => {
   const p = CFG.zones[z].prefix, sfx = bufSuffix[z] ? '-1' : '';
   const base = `${p}-BUF-${pad(val(p+'-buf-xx1'),2)}-${pad(val(p+'-buf-xxx'),3)}`;
-  return CFG.zones[z].buf.etag.xx2.map(r => ({ k:'be', c:`${base}-${pad(r,2)}${sfx}` }));
+  return rayons.map(r => ({ k:'be', c:`${base}-${pad(r,2)}${sfx}` }));
 };
 const specBufPallet = z => ({ k:'bp', c:$('preview-'+z+'-buf-pallet').textContent });
 const specConso     = n => ({ k:'co', c:CFG.conso.titres[n] }); // c : le titre, le QR ne change pas
@@ -805,7 +841,7 @@ const specLibre     = () => ({ k:'li', c:($('LIBRE-text').value || '').toUpperCa
 
 function specCanvas(spec, cb) {
   if (!spec) { cb(null); return; }
-  if (spec.k === 'lp') return locPickCanvas(spec.c, cb, spec.n, spec.d);
+  if (spec.k === 'lp' || spec.k === 'lq') return locPickCanvas(spec.c, cb, spec.n, spec.d, spec.k === 'lq');
   if (spec.k === 'lr') return qrWithLabelCanvas(spec.c, cb, spec.n, spec.d);
   if (spec.k === 'be') return bufEtagPickCanvas(spec.c, cb);
   if (spec.k === 'pu') return putPickCanvas(spec.c, cb);
@@ -817,7 +853,7 @@ function specCanvas(spec, cb) {
 }
 function specName(spec) {
   if (spec.k === 'lr') return spec.c + ' · Repl' + (spec.n ? ' · ' + spec.n : '') + (spec.d ? ' · ' + spec.d : '');
-  if (spec.k === 'lp') return spec.c + ' · Pick' + (spec.n ? ' · ' + spec.n : '') + (spec.d ? ' · ' + spec.d : '');
+  if (spec.k === 'lp' || spec.k === 'lq') return spec.c + (spec.k === 'lq' ? ' · Pick QR' : ' · Pick') + (spec.n ? ' · ' + spec.n : '') + (spec.d ? ' · ' + spec.d : '');
   if (spec.k === 'pa') return spec.c + ' · A4';
   if (spec.k === 'li') return spec.c || [spec.t1, spec.t2].filter(Boolean).join(' ') || 'Libre';
   return spec.c;
@@ -954,7 +990,8 @@ function printBuf(z) { const t=bufMode[z], spec={k:t==='pallet'?'bp':'q', c:$('p
 function printNpl(z) { specCanvas(specNpl(z), cv=>{if(cv)printCanvas(cv);}); }
 // LOC PICK
 // note : facultative, sous le rayon-section, à droite du QR (du trait en Chill) ; date : en haut
-function locPickCanvas(code, cb, note, date) {
+// qr : en Chill, le QR code à la place du trait
+function locPickCanvas(code, cb, note, date, qr) {
   // code : <P>-<allée>-<étagère 3c>-<rayon 2c>-<section>
   // lu par la fin : l'allée peut contenir des tirets (0-ERG-B)
   const f = code.split('-'), section = f.pop(), rayon2 = f.pop(), etag3 = f.pop(), p = f.shift(), allee = f.join('-');
@@ -978,7 +1015,7 @@ function locPickCanvas(code, cb, note, date) {
   const nb = note ? { ...noteBox(tmp, note, big.w, innerH), text: note } : null;
   const wBig = Math.max(big.w, nb ? nb.w : 0);
 
-  const isChill = p === 'CH';
+  const isChill = p === 'CH' && !qr;   // un trait à la place du QR code
   const sepW = 4 * scale;
   const midW = isChill ? sepW : qrSize * scale;
 
@@ -1078,6 +1115,7 @@ function putPickCanvas(code, cb) {
 }
 function printBufEtagPick(z) { specCanvas(specBufEtag(z), cv => { if (cv) printCanvas(cv); }); }
 function printBufEtagAll(z) { printSpecs(specsBufEtagAll(z)); }
+function printBufEtagLot(z) { printSpecs(specsBufEtagAll(z, CFG.bufEtagLot)); }
 // BUF PALLET
 function bufPalletCanvas(code, cb) {
   // deux QR côte à côte, centrés au-dessus du code
@@ -1689,8 +1727,10 @@ function scanPutFill(r) {
 // Localisation lue depuis le formulaire d'une zone : seulement complète
 function scanLocFill(r) {
   if (!scanComplete(r)) return false;
-  const z = r.zone, p = CFG.zones[z].prefix;
+  const z = r.zone, p = CFG.zones[z].prefix, fr = CFG.zones[z].flowRack;
   scanShowZone(z, 'loc');
+  // localisation hors Flow Rack : le Flow Rack se désactive pour que rayon et section existent dans les listes
+  if (flowRackOn(z) && !(fr.rayons.includes(r.rayon) && fr.sections.includes(r.section))) setFlowRack(z, false);
   $(p + '-allee').value = r.allee; $(p + '-etag').value = r.etag; $(p + '-rayon').value = r.rayon; $(p + '-section').value = r.section;
   updateLoc(z);
   toast('Lu : ' + locCode(z));
@@ -2258,7 +2298,7 @@ function queueLoad() {
 }
 // File triée par code, chiffres comparés en nombres (…-2 avant …-10) ;
 // même code : Repl puis Pick, comme une paire Dual
-const QUEUE_KINDS = ['lr','lp','pu','pa','be','q','bp','co','np','li'];
+const QUEUE_KINDS = ['lr','lp','lq','pu','pa','be','q','bp','co','np','li'];
 // Put Section : on trie sur <P>-PUT-<lettre>-<numéro> pour que toute une lettre se suive
 // (R1, R2, R3… puis T1, T2…) là où le code met le numéro en premier.
 const PUT_SORT_RE = /^(.*-PUT)-([^-]+)-([^-]+)$/;
@@ -2369,6 +2409,7 @@ function queuePutAllA4(z)     { queueSpecs(specsPutAll(z, 'pa')); }
 function queueNpl(z)          { queueSpec(specNpl(z)); }
 function queueBufEtagPick(z)  { queueSpec(specBufEtag(z)); }
 function queueBufEtagAll(z)   { queueSpecs(specsBufEtagAll(z)); }
+function queueBufEtagLot(z)   { queueSpecs(specsBufEtagAll(z, CFG.bufEtagLot)); }
 function queueBufPallet(z)    { queueSpec(specBufPallet(z)); }
 function queueLibre()         { queueSpec(specLibre()); }
 function queueConso(n)        { queueSpec(specConso(n)); }
@@ -2411,7 +2452,7 @@ function queueDecode(text) {
   return parts.filter(Boolean).map(seg => {
     const f = seg.split('~');
     return f[0] === 'li' ? { k:'li', c:d(f[1]), t1:d(f[2]), t2:d(f[3]) }
-                         : withNote({ k:f[0], c:d(f[1]) }, (f[0] === 'lr' || f[0] === 'lp') && d(f[2]), d(f[3]));
+                         : withNote({ k:f[0], c:d(f[1]) }, ['lr','lp','lq'].includes(f[0]) && d(f[2]), d(f[3]));
   }).filter(sp => sp.c || sp.t1 || sp.t2);
 }
 function queueShareUrl() {
@@ -2555,8 +2596,9 @@ function buildZone(z) {
     <div class="sub-form active" id="${z}-loc">
       ${makeScan(z+'-loc')}
       <div class="form-grid">${etagFields}</div>
-      ${c.flowRack ? `<div class="suffix-row">
-        <button class="suffix-btn" id="${p}-flowrack" aria-pressed="false" onclick="toggleFlowRack('${z}')">＋ Flow Rack</button>
+      ${c.flowRack || p === 'CH' ? `<div class="suffix-row">
+        ${c.flowRack ? `<button class="suffix-btn" id="${p}-flowrack" aria-pressed="false" onclick="toggleFlowRack('${z}')">＋ Flow Rack</button>` : ''}
+        ${p === 'CH' ? `<button class="suffix-btn" id="${p}-pickqr" aria-pressed="false" onclick="togglePickQR('${z}')">＋ QR sur Pick</button>` : ''}
       </div>` : ''}
       <div class="form-grid loc-note">
         ${makeField('Note · cm',  makeSelect(p+'-note-cm', [{ value:'', label:'—' }, ...noteCmTailles()], `updateLoc('${z}')`))}
@@ -2574,10 +2616,7 @@ function buildZone(z) {
         <button class="btn-q" onclick="queueLocPick('${z}')">＋🖨 Pick</button>
         ${z !== 'FROZEN' ? `<button class="btn-q" onclick="queueDual('${z}')">＋🖨 Dual</button>` : ''}
       </div>
-      <div class="all-head">
-        <strong>Toutes les sections (${c.loc.sections.length})</strong>
-        <span>…-${c.loc.sections[0]} → …-${c.loc.sections[c.loc.sections.length - 1]}</span>
-      </div>
+      <div class="all-head" id="${p}-all-head">${allSectionsHead(c.loc.sections)}</div>
       <div style="display:flex;gap:8px;margin-top:8px">
         ${z !== 'FROZEN' ? `<button onclick="printLocAll('${z}')" class="btn-print" style="flex:1;padding:12px;border:none;border-radius:10px;background:var(--border);color:var(--text);font-family:var(--sans);font-size:.9rem;font-weight:700;cursor:pointer">🖨 Repl</button>` : ''}
         <button onclick="printLocPickAll('${z}')" class="btn-print" style="flex:1;padding:12px;border:none;border-radius:10px;background:var(--border);color:var(--text);font-family:var(--sans);font-size:.9rem;font-weight:700;cursor:pointer">🖨 Pick</button>
@@ -2671,6 +2710,16 @@ function buildZone(z) {
         </div>
         <div class="btn-row">
           <button class="btn-q" onclick="queueBufEtagAll('${z}')">＋🖨</button>
+        </div>
+        <div class="all-head">
+          <strong>Rayons ${CFG.bufEtagLot.join(' et ')} (${CFG.bufEtagLot.length})</strong>
+          <span>${CFG.bufEtagLot.map(r => '…-' + pad(r, 2)).join(' · ')}</span>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button onclick="printBufEtagLot('${z}')" class="btn-print" style="flex:1;padding:12px;border:none;border-radius:10px;background:var(--border);color:var(--text);font-family:var(--sans);font-size:.9rem;font-weight:700;cursor:pointer">🖨 Imprimer</button>
+        </div>
+        <div class="btn-row">
+          <button class="btn-q" onclick="queueBufEtagLot('${z}')">＋🖨</button>
         </div>
       </div>
       ${c.buf.pallet ? `<div class="sub-form" id="${z}-buf-pallet">
