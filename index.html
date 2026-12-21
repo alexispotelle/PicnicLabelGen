@@ -79,27 +79,6 @@ const CFG = {
       samedi:   { zones:['M', 'Q'] },
     },
   },
-  // Count Buffer : une liste par zone (affichées dans cet ordre), une ligne par jour.
-  // tous = tous les jours où la zone n'a pas sa propre ligne. Plusieurs cases : ['…', '…']
-  countBuffer: {
-    CHILL: {
-      lundi:    'Étagères fleg',
-      mardi:    'Buffer 1 · Étagères 4 à 13',
-      mercredi: 'Buffer 1 · Étagères 14 à 24',
-      jeudi:    'Buffer 1 · Étagères 25 à 34',
-      vendredi: 'Buffer 1 · Étagères 35 à 44',
-    },
-    AMBIANT: {
-      lundi:    'Buffer 1',
-      mardi:    'Buffer 2',
-      mercredi: 'Buffer 3',
-      jeudi:    'Buffer 4',
-      vendredi: 'Buffer Pallet',
-    },
-    FROZEN: {
-      tous:     'Demander au Capitaine',
-    },
-  },
 };
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -109,7 +88,7 @@ const CFG = {
 
 :root {
   --ambiant:#f59e0b; --chill:#38bdf8; --frozen:#a78bfa;
-  --overflow:#34d399; --rc:#fb7185; --consolidation:#f97316; --libre:#e879f9; --put:#fbbf24; --buf:#818cf8; --calc:#06b6d4; --jour:#a3e635;
+  --overflow:#34d399; --rc:#fb7185; --consolidation:#f97316; --libre:#e879f9; --put:#fbbf24; --buf:#818cf8; --calc:#06b6d4; --jour:#a3e635; --slot:#ecb22e;
   --mono:'Share Tech Mono',monospace; --sans:'Exo 2',sans-serif;
   --bg:#0a0c0f; --panel:#111318; --border:#1e2330;
   --text:#e2e8f0; --muted:#4a5568; --input-bg:#0a0c0f;
@@ -157,10 +136,11 @@ h1 span{font-weight:300}
 .tab.active[data-zone="CALC"]{background:rgba(6,182,212,.15);color:var(--calc)}
 .tab.active[data-zone="SCAN"]{background:rgba(226,232,240,.12);color:var(--text)}
 .tab.active[data-zone="JOUR"]{background:rgba(163,230,53,.15);color:var(--jour)}
+.tab.active[data-zone="SLOT"]{background:rgba(236,178,46,.15);color:var(--slot)}
 .tab-icon{flex:0 0 56px}
 .dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
 .dot-A{background:var(--ambiant)}.dot-C{background:var(--chill)}.dot-F{background:var(--frozen)}
-.dot-O{background:var(--overflow)}.dot-R{background:var(--rc)}.dot-CO{background:var(--consolidation)}.dot-L{background:var(--libre)}.dot-CA{background:var(--calc)}
+.dot-O{background:var(--overflow)}.dot-R{background:var(--rc)}.dot-CO{background:var(--consolidation)}.dot-L{background:var(--libre)}.dot-CA{background:var(--calc)}.dot-SL{background:var(--slot)}
 .calc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
 .calc-btn{padding:0;min-height:56px;border:1px solid var(--border);border-radius:10px;background:var(--panel);color:var(--text);font-family:var(--mono);font-size:1.2rem;font-weight:700;cursor:pointer;transition:background .15s}
 .calc-btn:active{background:var(--border)}
@@ -199,11 +179,27 @@ h1 span{font-weight:300}
 .field select,.field input{width:100%;background:var(--input-bg);border:1px solid var(--border);border-radius:8px;
   color:var(--text);font-family:var(--mono);font-size:1rem;padding:11px 10px;outline:none;transition:border-color .2s;appearance:none;min-height:44px}
 .field select:focus,.field input:focus{border-color:#555}
+/* SLOTTING : messages Slack collés → étiquettes de localisation */
+.field textarea{width:100%;min-height:120px;resize:vertical;background:var(--input-bg);border:1px solid var(--border);border-radius:8px;
+  color:var(--text);font-family:var(--mono);font-size:.85rem;line-height:1.4;padding:10px;outline:none}
+.field textarea:focus{border-color:#555}
+.slot-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.slot-card{background:var(--input-bg);border:1px solid var(--border);border-radius:12px;padding:10px 12px}
+.slot-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px;margin-bottom:8px}
+.slot-head code{font-family:var(--mono);font-size:1.05rem;font-weight:700;letter-spacing:.05em}
+.slot-head span{font-size:.7rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.slot-chips{display:flex;flex-wrap:wrap;gap:6px}
+.slot-chip{padding:6px 10px;border:1px solid var(--border);border-radius:8px;font-family:var(--mono);font-size:.9rem;font-weight:700}
+.slot-none{color:var(--muted);font-size:.8rem}
+.slot-bad{margin-top:10px;color:var(--rc);font-family:var(--mono);font-size:.75rem;line-height:1.5;word-break:break-word}
 
 /* PREVIEW */
 .preview-loc{background:var(--input-bg);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:14px;display:flex;flex-direction:column;gap:3px}
 .preview-loc span{font-size:.62rem;font-weight:700;letter-spacing:.15em;color:var(--muted);text-transform:uppercase}
 .preview-loc code{font-family:var(--mono);font-size:clamp(1rem,4vw,1.5rem);font-weight:700;letter-spacing:.08em;line-height:1.2;word-break:break-all}
+/* localisation sans la section, sous le code complet : plus discrète */
+.preview-loc.preview-sub{padding-top:10px;padding-bottom:10px;margin-top:-6px}
+.preview-loc.preview-sub code{font-size:clamp(.9rem,3.4vw,1.15rem)}
 /* Valeur du QR code : un clic la copie dans le presse-papier */
 .zone-section:not(#section-CALC) .preview-loc{position:relative;padding-right:52px;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .zone-section:not(#section-CALC) .preview-loc:active{opacity:.6}
@@ -259,12 +255,6 @@ h1 span{font-weight:300}
 .day-chip{display:flex;align-items:center;justify-content:center;min-height:52px;padding:8px 14px;border-radius:10px;
   background:rgba(163,230,53,.1);border:1px solid rgba(163,230,53,.35);color:var(--jour);font-family:var(--mono);font-size:1rem;font-weight:700}
 .day-chip.big{min-width:64px;font-size:1.9rem}
-.day-chip.z-AMBIANT{background:rgba(245,158,11,.1);border-color:rgba(245,158,11,.35);color:var(--ambiant)}
-.day-chip.z-CHILL{background:rgba(56,189,248,.1);border-color:rgba(56,189,248,.35);color:var(--chill)}
-.day-chip.z-FROZEN{background:rgba(167,139,250,.1);border-color:rgba(167,139,250,.35);color:var(--frozen)}
-.day-zone + .day-zone{margin-top:14px}
-.day-zone-name{display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:.65rem;font-weight:700;
-  letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .day-date{display:flex;flex-direction:column;gap:3px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
 .day-date span{font-size:.62rem;font-weight:700;letter-spacing:.15em;color:var(--muted);text-transform:uppercase}
 .day-date code{font-family:var(--mono);font-size:clamp(1.2rem,5vw,1.6rem);font-weight:700;letter-spacing:.04em;color:var(--text)}
@@ -536,7 +526,35 @@ h1 span{font-weight:300}
     </div>
   </div>
 
-  <!-- TÂCHES DU JOUR : Visual BDD et Count Buffer (planning dans CFG.visual et CFG.countBuffer) -->
+  <!-- SLOTTING : étiquettes de localisation depuis les messages Slack du canal slotting -->
+  <div class="zone-section" id="section-SLOT">
+    <div class="form-panel">
+      <div class="field"><label>Messages Slack · slotting</label>
+        <textarea id="SLOT-text" rows="6" spellcheck="false" autocomplete="off" oninput="slotRender()"
+          placeholder="Collez ici les messages du canal slotting&#10;&#10;… - Dec 17, 2026 5:54pm UTC …&#10;AM-G-113-12 :flèche_droite: 1 [50] 2 [65] 3 [15] 4  5  6  7  8  9"></textarea>
+      </div>
+      <div class="btn-row">
+        <button class="btn-q" onclick="slotPaste()">📋 Coller</button>
+        <button class="btn-q" onclick="slotClear()">🗑 Effacer</button>
+      </div>
+      <div class="all-head"><strong id="slot-sum">Aucun message</strong><span id="slot-sum2"></span></div>
+      <div class="slot-list" id="slot-list"></div>
+      <div id="slot-btns" hidden>
+        <div style="display:flex;gap:8px;margin-top:12px">
+          <button onclick="slotPrint('lr')" class="btn-print" style="flex:1;padding:12px;border:none;border-radius:10px;background:var(--border);color:var(--text);font-family:var(--sans);font-size:.9rem;font-weight:700;cursor:pointer">🖨 Repl</button>
+          <button onclick="slotPrint('lp')" class="btn-print" style="flex:1;padding:12px;border:none;border-radius:10px;background:var(--border);color:var(--text);font-family:var(--sans);font-size:.9rem;font-weight:700;cursor:pointer">🖨 Pick</button>
+          <button onclick="slotPrint('dual')" class="btn-print" style="flex:1;padding:12px;border:none;border-radius:10px;background:var(--border);color:var(--text);font-family:var(--sans);font-size:.9rem;font-weight:700;cursor:pointer">🖨 Dual</button>
+        </div>
+        <div class="btn-row">
+          <button class="btn-q" onclick="slotQueue('lr')">＋🖨 Repl</button>
+          <button class="btn-q" onclick="slotQueue('lp')">＋🖨 Pick</button>
+          <button class="btn-q" onclick="slotQueue('dual')">＋🖨 Dual</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TÂCHES DU JOUR : Visual BDD (planning dans CFG.visual) -->
   <div class="zone-section" id="section-JOUR">
     <div class="form-panel">
       <div class="day-nav">
@@ -547,10 +565,6 @@ h1 span{font-weight:300}
       <div class="day-card">
         <div class="day-head"><strong>👁 Visual BDD</strong><span id="day-visual-delai"></span></div>
         <div id="day-visual"></div>
-      </div>
-      <div class="day-card">
-        <div class="day-head"><strong>📦 Count Buffer</strong></div>
-        <div id="day-count"></div>
       </div>
     </div>
   </div>
@@ -626,10 +640,12 @@ const $ = id => document.getElementById(id);
 const val = id => $(id) ? $(id).value : '';
 const pad = (n, l) => String(parseInt(n) || 1).padStart(l, '0');
 
-function locCode(z) {
+// Localisation sans la section : <P>-<allée>-<étagère 3c>-<rayon 2c>
+function locBase(z) {
   const p = CFG.zones[z].prefix;
-  return `${p}-${val(p+'-allee')}-${pad(val(p+'-etag'),3)}-${pad(val(p+'-rayon'),2)}-${val(p+'-section')}`;
+  return `${p}-${val(p+'-allee')}-${pad(val(p+'-etag'),3)}-${pad(val(p+'-rayon'),2)}`;
 }
+function locCode(z) { return `${locBase(z)}-${val(CFG.zones[z].prefix+'-section')}`; }
 // Note facultative des étiquettes de localisation : la taille, « 25 cm »… ou rien
 function locNote(z) {
   const cm = val(CFG.zones[z].prefix+'-note-cm');
@@ -716,7 +732,7 @@ function updateLoc(z)  {
   const c=locCode(z);
   if (lastLoc[z] !== undefined && lastLoc[z] !== c && !flowRackOn(z)) $(p+'-note-cm').value = '';
   lastLoc[z] = c;
-  $('preview-'+z).textContent=c; renderQR('live-'+z+'-loc', c);
+  $('preview-'+z).textContent=c; $('preview-'+z+'-base').textContent=locBase(z); renderQR('live-'+z+'-loc', c);
   const n=$('live-'+z+'-note'); if(n) n.textContent=locNote(z);
 }
 function updatePut(z) {
@@ -810,8 +826,7 @@ const specLocPick   = z => withNote({ k:pickKind(z), c:$('preview-'+z).textConte
 // ks : le ou les types voulus pour chaque section ('lr' Repl, 'lp' Pick, les deux = Dual) ;
 // 'lp' devient 'lq' (Pick avec QR) si le bouton QR sur Pick est actif
 const specsLocAll = (z, ...ks) => {
-  const p = CFG.zones[z].prefix, n = locNote(z), d = locDate(z);
-  const base = `${p}-${val(p+'-allee')}-${pad(val(p+'-etag'),3)}-${pad(val(p+'-rayon'),2)}`;
+  const n = locNote(z), d = locDate(z), base = locBase(z);
   ks = ks.map(k => k === 'lp' ? pickKind(z) : k);
   return locLists(z).sections.flatMap(sec => ks.map(k => withNote({ k, c:`${base}-${sec}` }, n, d)));
 };
@@ -894,15 +909,42 @@ function noteBox(ctx, note, maxW, innerH) {
 }
 // Texte principal et note dessous, centrés l'un sur l'autre ; le bloc centré dans la hauteur.
 // date : facultative, en petit tout en haut ; le bloc descend s'il le faut pour ne pas la toucher
-function drawWithNote(ctx, main, note, xCenter, yTop, innerH, date) {
-  const gap = Math.max(note.a + note.d, innerH * 0.12);
-  const blockH = (main.a + main.d) + gap + (note.a + note.d);
-  let y0 = yTop + (innerH - blockH) / 2;
+// date : en haut, à la même taille que la note
+// even : date, texte principal et note séparés par le même espace, le tout centré
+//        true = l'écart habituel (étiquette Repl) · un nombre = l'écart en part de la hauteur (Pick : PICK_GAP)
+function drawWithNote(ctx, main, note, xCenter, yTop, innerH, date, even) {
+  // mesures et dessin sur la ligne de base (le canvas peut être resté en 'middle')
   ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-  if (date) {
-    const db = textBox(ctx, date, Math.floor(innerH * 0.09));
+  const db = date ? textBox(ctx, date, note.size) : null;
+  if (db && even) {
+    const want = typeof even === 'number' ? innerH * even : Math.max(note.a + note.d, innerH * 0.12);
+    // trop haut : le texte principal rapetisse pour garder l'écart voulu
+    const room = innerH - want * 2 - (db.a + db.d) - (note.a + note.d);
+    if (main.a + main.d > room && room > 0)
+      main = { ...textBox(ctx, main.text, Math.floor(main.size * room / (main.a + main.d))), text: main.text };
+    const lines = [[date, db], [main.text, main], [note.text, note]];
+    const inkH = lines.reduce((h, [, b]) => h + b.a + b.d, 0);
+    const gap = Math.max(0, Math.min(want, (innerH - inkH) / 2));
+    let y = yTop + (innerH - inkH - gap * 2) / 2;
+    lines.forEach(([t, b]) => {
+      ctx.font = `bold ${b.size}px monospace`; ctx.fillText(t, xCenter, y + b.a);
+      y += b.a + b.d + gap;
+    });
+    return;
+  }
+  const top = db ? db.a + db.d + innerH * 0.05 : 0;       // hauteur prise par la date
+  const room = innerH - top, noteH = note.a + note.d;
+  let gap = Math.max(noteH, innerH * 0.12);
+  // pas assez de place sous la date : l'écart se réduit, puis le texte principal
+  if ((main.a + main.d) + gap + noteH > room) gap = Math.max(innerH * 0.06, room - (main.a + main.d) - noteH);
+  if ((main.a + main.d) + gap + noteH > room)
+    main = { ...textBox(ctx, main.text, Math.floor(main.size * (room - gap - noteH) / (main.a + main.d))), text: main.text };
+  const blockH = (main.a + main.d) + gap + noteH;
+  let y0 = yTop + (innerH - blockH) / 2;
+  if (db) {
+    ctx.font = `bold ${db.size}px monospace`;
     ctx.fillText(date, xCenter, yTop + db.a);
-    y0 = Math.min(Math.max(y0, yTop + db.a + db.d + innerH * 0.05), yTop + innerH - blockH);
+    y0 = Math.min(Math.max(y0, yTop + top), yTop + innerH - blockH);
   }
   ctx.font = `bold ${main.size}px monospace`; ctx.fillText(main.text, xCenter, y0 + main.a);
   ctx.font = `bold ${note.size}px monospace`; ctx.fillText(note.text, xCenter, y0 + main.a + main.d + gap + note.a);
@@ -914,7 +956,8 @@ function qrWithLabelCanvas(code, cb, note, date) {
   const tmpCtx = document.createElement('canvas').getContext('2d');
   const main = { ...textBox(tmpCtx, code || '', fontSize), text: code };
   const nb = note && code ? { ...noteBox(tmpCtx, note, main.w, innerH), text: note } : null;
-  const blockW = Math.max(main.w, nb ? nb.w : 0);
+  const wDate = nb && date ? textBox(tmpCtx, date, nb.size).w : 0;
+  const blockW = Math.max(main.w, nb ? nb.w : 0, wDate);
   const textW = code ? blockW + gutter * scale : 0;
   const canvas = document.createElement('canvas');
   canvas.width  = pad * 2 * scale + qrSize * scale + textW;
@@ -924,7 +967,7 @@ function qrWithLabelCanvas(code, cb, note, date) {
   const doRender = src => {
     ctx.drawImage(src, pad * scale, pad * scale, qrSize * scale, qrSize * scale);
     const xText = pad * scale + qrSize * scale + gutter * scale;
-    if (nb) drawWithNote(ctx, main, nb, xText + blockW / 2, pad * scale, innerH, date);
+    if (nb) drawWithNote(ctx, main, nb, xText + blockW / 2, pad * scale, innerH, date, true);
     else if (code) {
       ctx.fillStyle = '#000'; ctx.font = `bold ${fontSize}px monospace`;
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -991,6 +1034,7 @@ function printNpl(z) { specCanvas(specNpl(z), cv=>{if(cv)printCanvas(cv);}); }
 // LOC PICK
 // note : facultative, sous le rayon-section, à droite du QR (du trait en Chill) ; date : en haut
 // qr : en Chill, le QR code à la place du trait
+const PICK_GAP = 0.1;   // étiquette Pick datée : écart entre date, rayon-section et taille (part de la hauteur)
 function locPickCanvas(code, cb, note, date, qr) {
   // code : <P>-<allée>-<étagère 3c>-<rayon 2c>-<section>
   // lu par la fin : l'allée peut contenir des tirets (0-ERG-B)
@@ -1011,9 +1055,15 @@ function locPickCanvas(code, cb, note, date, qr) {
   tmp.font = `bold ${labelFontSize}px monospace`;
   const wEtag = tmp.measureText(etagStr).width;
   const leftW = Math.max(wZA, wEtag);
-  const big = { ...textBox(tmp, rayonSec, bigFontSize), text: rayonSec };
+  let big = { ...textBox(tmp, rayonSec, bigFontSize), text: rayonSec };
   const nb = note ? { ...noteBox(tmp, note, big.w, innerH), text: note } : null;
-  const wBig = Math.max(big.w, nb ? nb.w : 0);
+  const wDate = nb && date ? textBox(tmp, date, nb.size).w : 0;
+  // date + taille : même écart (PICK_GAP) entre date, rayon-section et taille ; le rayon-section rapetisse si besoin
+  if (wDate) {
+    const db = textBox(tmp, date, nb.size), room = innerH * (1 - PICK_GAP * 2) - (db.a + db.d) - (nb.a + nb.d);
+    if (big.a + big.d > room) big = { ...textBox(tmp, rayonSec, Math.floor(bigFontSize * room / (big.a + big.d))), text: rayonSec };
+  }
+  const wBig = Math.max(big.w, nb ? nb.w : 0, wDate);
 
   const isChill = p === 'CH' && !qr;   // un trait à la place du QR code
   const sepW = 4 * scale;
@@ -1041,7 +1091,7 @@ function locPickCanvas(code, cb, note, date, qr) {
     } else {
       ctx.drawImage(src, xMid, yTop, qrSize * scale, qrSize * scale);
     }
-    if (nb) drawWithNote(ctx, big, nb, xBigCenter, yTop, innerH, date);
+    if (nb) drawWithNote(ctx, big, nb, xBigCenter, yTop, innerH, date, date ? PICK_GAP : false);
     else {
       ctx.font = `bold ${bigFontSize}px monospace`;
       ctx.fillText(rayonSec, xBigCenter, yTop + innerH / 2);
@@ -2185,7 +2235,7 @@ function renderZone(z) {
 }
 
 // ── TÂCHES DU JOUR ──────────────────────────────────────
-// Visual BDD et Count Buffer du jour affiché, d'après CFG.visual et CFG.countBuffer
+// Visual BDD du jour affiché, d'après CFG.visual
 const JOURS = ['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
 let dayOffset = 0; // 0 = aujourd'hui, les flèches avancent ou reculent d'un jour
 
@@ -2223,16 +2273,6 @@ function renderDay() {
     $('day-visual-delai').textContent = '';
     $('day-visual').innerHTML = '<div class="day-empty">Pas de Visual BDD ce jour-là</div>';
   }
-
-  // Count Buffer : une ligne par zone qui a quelque chose ce jour-là (sa ligne du jour, sinon « tous »)
-  const count = Object.entries(CFG.countBuffer).map(([z, jours]) => {
-    const t = jours[jour] ?? jours.tous;
-    if (!t || !t.length) return '';
-    const col = CFG.zones[z] ? CFG.zones[z].color : '--jour';
-    return `<div class="day-zone"><div class="day-zone-name"><span class="dot" style="background:var(${col})"></span>`
-      + `${z[0] + z.slice(1).toLowerCase()}</div>${dayChips(t, 'z-' + z)}</div>`;
-  }).join('');
-  $('day-count').innerHTML = count || '<div class="day-empty">Pas de Count Buffer ce jour-là</div>';
 }
 // Appli restée ouverte : au retour, la date du jour est recalculée
 document.addEventListener('visibilitychange', () => {
@@ -2292,6 +2332,8 @@ function queueLoad() {
     const r = localStorage.getItem(QUEUE_KEY); printQueue = r ? (JSON.parse(r) || []) : [];
     // une file enregistrée avant l'anti-doublon peut en contenir : on garde la première
     printQueue = printQueue.filter((i, n) => !i.spec || printQueue.findIndex(j => j.spec && specKey(j.spec) === specKey(i.spec)) === n);
+    // une seule étiquette par loc et par type : avec taille, la plus récente (voir queuePrune)
+    if (queuePrune()) queueSave();
     queueSort();
   }
   catch(e) { printQueue = []; }
@@ -2353,19 +2395,50 @@ function queuePush(spec, canvas) {
   return true;
 }
 // items : [[spec, canvas], …] — un seul message pour le lot (Dual = Repl + Pick)
-function queueAdd(items) {
-  let added = 0, dup = 0, full = false;
-  items.forEach(([spec, canvas]) => {
-    if (!canvas) return;
-    if (queueHas(spec)) dup++;
-    else if (queuePush(spec, canvas)) added++;
-    else full = true;
+// Étiquettes de loc : une seule par loc et par type (Repl ; Pick, avec ou sans QR) dans la file.
+// Celle qui reste : avec taille plutôt que sans, puis la date la plus récente, puis la dernière ajoutée.
+const locGroup = sp => sp && ['lr', 'lp', 'lq'].includes(sp.k) ? (sp.k === 'lr' ? 'r|' : 'p|') + sp.c : null;
+const dateNum  = d => { const m = (d || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? +(m[3] + m[2] + m[1]) : 0; };
+const locCmp   = (a, b) => (!!a.n - !!b.n) || (dateNum(a.d) - dateNum(b.d));   // > 0 : a l'emporte sur b
+const addedAt  = i => parseInt(String(i.id).slice(0, -4), 36) || 0;          // id : Date.now() en base 36 + 4 caractères
+// Retire de la file les étiquettes de loc qu'une autre remplace → nombre retiré
+function queuePrune() {
+  const best = new Map();
+  printQueue.forEach(i => {
+    const g = locGroup(i.spec), b = g && best.get(g);
+    if (g && (!b || (locCmp(i.spec, b.spec) || addedAt(i) - addedAt(b)) > 0)) best.set(g, i);
   });
-  if (added) { queueSave(); queueRender(); }
-  toast(full  ? 'File pleine (' + QUEUE_MAX + ')'
-      : added ? 'Ajouté à la file (' + printQueue.length + ')' + (dup ? ' · doublon ignoré' : '')
-      : dup   ? 'Déjà dans la file'
-      : 'Rien à ajouter');
+  const before = printQueue.length;
+  printQueue = printQueue.filter(i => { const g = locGroup(i.spec); return !g || best.get(g) === i; });
+  return before - printQueue.length;
+}
+// Une étiquette pour la file → 'added', 'dup' (déjà là), 'old' (la file en a une meilleure) ou 'full'
+function queueTake(spec, canvas) {
+  if (!canvas) return '';
+  const g = locGroup(spec);
+  if (g && printQueue.some(i => locGroup(i.spec) === g && locCmp(i.spec, spec) > 0)) return 'old';
+  const same = printQueue.find(i => i.spec && specKey(i.spec) === specKey(spec));
+  if (same) {
+    if (!(g && locCmp(spec, same.spec) > 0)) return 'dup';
+    printQueue.splice(printQueue.indexOf(same), 1);                         // même étiquette, date plus récente
+  }
+  return queuePush(spec, canvas) ? 'added' : 'full';
+}
+const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+// removed : étiquettes déjà retirées par l'appelant (slotting), comptées dans le message
+function queueAdd(items, removed = 0) {
+  const n0 = printQueue.length, r = { added:0, dup:0, old:0, full:0 };
+  items.forEach(([spec, canvas]) => { const t = queueTake(spec, canvas); if (t) r[t]++; });
+  queuePrune();
+  removed += n0 + r.added - printQueue.length;
+  if (r.added || removed) { queueSave(); queueRender(); }
+  toast((r.full  ? 'File pleine (' + QUEUE_MAX + ')'
+       : r.added ? 'Ajouté à la file (' + printQueue.length + ')' + (r.dup ? ' · doublon ignoré' : '')
+       : r.dup   ? 'Déjà dans la file'
+       : r.old   ? 'Déjà dans la file, avec taille ou plus récente'
+       : 'Rien à ajouter')
+      + (removed ? ` · ${plural(removed, 'ancienne')} retirée${removed > 1 ? 's' : ''}` : '')
+      + (r.added && r.old ? ` · ${plural(r.old, 'ignorée')} (plus ancienne${r.old > 1 ? 's' : ''})` : ''));
 }
 function queueRemove(id) { printQueue = printQueue.filter(i => i.id !== id); queueSave(); queueRender(); }
 function queueClear() {
@@ -2413,6 +2486,157 @@ function queueBufEtagLot(z)   { queueSpecs(specsBufEtagAll(z, CFG.bufEtagLot)); 
 function queueBufPallet(z)    { queueSpec(specBufPallet(z)); }
 function queueLibre()         { queueSpec(specLibre()); }
 function queueConso(n)        { queueSpec(specConso(n)); }
+
+// ── SLOTTING (messages Slack) ───────────────────────────
+// On colle les messages du canal slotting, par exemple :
+//   :summer-of-slotting-2023: @Alex (Alexis) - Dec 17, 2026 5:54pm UTC :summer-of-slotting-2023:
+//   AM-G-113-12 :flèche_droite: 1 [50] 2 [65] 3 [15] 4  5  6  7  8  9
+// → une étiquette par section suivie d'une taille entre [ ] : AM-G-113-12-1 · 50 cm, -2 · 65 cm, -3 · 15 cm,
+//   datée du jour du message (17/12/2026 ; date du jour si le message n'en a pas).
+// Une section sans [ ] n'a pas d'étiquette. Un rayon présent dans plusieurs messages : le plus récent
+// l'emporte, même s'il n'a aucune taille.
+const SLOT_KEY = 'labelgen-slotting-v1';
+const SLOT_MOIS = { jan:0, feb:1, fev:1, mar:2, apr:3, avr:3, may:4, mai:4, jun:5, jul:6, aug:7, aou:7, sep:8, oct:9, nov:10, dec:11 };
+const slotMois = w => {
+  w = w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return w.startsWith('juin') ? 5 : w.startsWith('juil') ? 6 : SLOT_MOIS[w.slice(0, 3)];
+};
+// Date d'un en-tête de message → { ts (pour trouver le plus récent), label jj/mm/aaaa }, sinon null
+// « Dec 17, 2026 5:54pm UTC » · « 17 déc. 2026 à 18:54 » · « 17/12/2026 18:54 »
+function slotDate(line) {
+  let y, mo, d, h = 0, mi = 0, m;
+  if ((m = line.match(/\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?:\s+(?:at\s+)?(\d{1,2}):(\d{2})\s*([ap])?\.?m?\.?)?/i))
+      && slotMois(m[1]) !== undefined) {
+    [mo, d, y] = [slotMois(m[1]), +m[2], +m[3]];
+    if (m[4]) { h = +m[4] % 12 + (m[6] ? (/p/i.test(m[6]) ? 12 : 0) : +m[4] >= 12 ? 12 : 0); mi = +m[5]; }
+  } else if ((m = line.match(/\b(\d{1,2})\s+([A-Za-zÀ-ÿ]{3,9})\.?\s+(\d{4})(?:\s+(?:à\s+)?(\d{1,2})[:h](\d{2}))?/i))
+      && slotMois(m[2]) !== undefined) {
+    [d, mo, y] = [+m[1], slotMois(m[2]), +m[3]];
+    if (m[4]) { h = +m[4]; mi = +m[5]; }
+  } else if ((m = line.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(?:à\s+)?(\d{1,2})[:h](\d{2}))?/))) {
+    [d, mo, y] = [+m[1], +m[2] - 1, +m[3]];
+    if (m[4]) { h = +m[4]; mi = +m[5]; }
+  } else return null;
+  if (d < 1 || d > 31 || mo < 0 || mo > 11) return null;
+  const two = n => String(n).padStart(2, '0');
+  return { ts: Date.UTC(y, mo, d, h, mi), label: `${two(d)}/${two(mo + 1)}/${y}` };
+}
+// Rayon d'une localisation : <P>-<allée>-<étagère>-<rayon>, sans section (toutes zones et allées)
+function slotLocRe() {
+  if (!slotLocRe.re) {
+    const pre = ZONES.map(z => CFG.zones[z].prefix).join('|');
+    const allees = [...new Set(ZONES.flatMap(z => CFG.zones[z].loc.allees))].sort((a, b) => b.length - a.length)
+      .map(a => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + '|[A-Z0-9]{1,3}';   // + allée inconnue : signalée
+    slotLocRe.re = new RegExp(`(?:^|[^A-Z0-9-])(${pre})\\s*-\\s*(${allees})\\s*-\\s*(\\d{1,3})\\s*-\\s*(\\d{1,2})(?![\\d-])`, 'g');
+  }
+  slotLocRe.re.lastIndex = 0;
+  return slotLocRe.re;
+}
+// Texte collé → { entries : [{ z, base, date, sizes:[{sec, cm}], msgs }], bad : [motifs] }
+function slotParse(text) {
+  const byBase = new Map(), bad = [];
+  let date = null, order = 0;
+  (text || '').split(/\r?\n/).forEach(raw => {
+    const d = slotDate(raw);
+    if (d) date = d;
+    const line = raw.toUpperCase(), ms = [...line.matchAll(slotLocRe())];
+    ms.forEach((m, i) => {
+      // sections : ce qui suit le rayon, jusqu'au rayon suivant ; les émojis :flèche_droite: sont ignorés
+      const rest = line.slice(m.index + m[0].length, i + 1 < ms.length ? ms[i + 1].index : undefined).replace(/:[^:\s]+:/g, ' ');
+      const toks = [...rest.matchAll(/(\d{1,2})\s*(?:\[([^\]]*)\])?/g)];
+      if (!toks.length) return;                                   // pas une ligne de slotting
+      const z = ZONES.find(k => CFG.zones[k].prefix === m[1]), L = CFG.zones[z].loc;
+      const etag = parseInt(m[3], 10), rayon = String(parseInt(m[4], 10));
+      const name = `${m[1]}-${m[2]}-${m[3]}-${m[4]}`;
+      if (!L.allees.includes(m[2])) return bad.push(`${name} : allée ${m[2]} inconnue en ${z.toLowerCase()}`);
+      if (!(etag >= 1 && etag <= 200)) return bad.push(`${name} : étagère ${m[3]} hors 1–200`);
+      if (!L.rayons.includes(rayon)) return bad.push(`${name} : rayon ${m[4]} inconnu`);
+      const base = `${m[1]}-${m[2]}-${pad(etag, 3)}-${pad(rayon, 2)}`, sizes = new Map();
+      toks.forEach(t => {
+        const sec = String(parseInt(t[1], 10)), cm = (t[2] || '').match(/\d+(?:[.,]\d+)?/);
+        if (!L.sections.includes(sec)) return bad.push(`${base} : section ${t[1]} inconnue`);
+        if (cm) sizes.set(sec, cm[0].replace('.', ',')); else sizes.delete(sec);
+      });
+      const e = { z, base, date, order: order++, msgs: 1,
+                  sizes: [...sizes].map(([sec, cm]) => ({ sec, cm })).sort((a, b) => a.sec - b.sec) };
+      const prev = byBase.get(base);
+      if (!prev) return byBase.set(base, e);
+      // le plus récent : par la date du message, sinon par l'ordre dans le texte
+      const newer = e.date && prev.date && e.date.ts !== prev.date.ts ? e.date.ts > prev.date.ts : e.order > prev.order;
+      if (newer) { e.msgs = prev.msgs + 1; byBase.set(base, e); } else prev.msgs++;
+    });
+  });
+  const entries = [...byBase.values()].sort((a, b) => a.base.localeCompare(b.base, 'fr', { numeric:true }));
+  return { entries, bad };
+}
+const slotRead = () => slotParse($('SLOT-text').value);
+// Étiquettes : mode 'lr' Repl, 'lp' Pick (avec QR en Chill si « QR sur Pick » est actif), 'dual' les deux.
+// Frozen n'a pas d'étiquette Repl : Pick seulement.
+function slotSpecs(r, mode) {
+  const today = new Date().toLocaleDateString('fr-FR');
+  return r.entries.flatMap(e => {
+    const ks = (mode === 'dual' ? ['lr', 'lp'] : [mode]).filter(k => !(k === 'lr' && e.z === 'FROZEN'))
+      .map(k => k === 'lp' ? pickKind(e.z) : k);
+    return e.sizes.flatMap(s => ks.map(k => ({ k, c:`${e.base}-${s.sec}`, n:`${s.cm} cm`, d: e.date ? e.date.label : today })));
+  });
+}
+// Mise à jour de la file : pour chaque rayon du slotting, une étiquette de loc avec une taille
+// qui n'est plus celle du message le plus récent (ou plus de taille du tout) est retirée
+function slotPurge(entries) {
+  const want = new Map(entries.map(e => [e.base, new Map(e.sizes.map(s => [s.sec, s.cm + ' cm']))]));
+  const before = printQueue.length;
+  printQueue = printQueue.filter(i => {
+    const sp = i.spec;
+    if (!sp || !['lr', 'lp', 'lq'].includes(sp.k) || !sp.n) return true;
+    const cut = sp.c.lastIndexOf('-'), w = want.get(sp.c.slice(0, cut));
+    return !w || w.get(sp.c.slice(cut + 1)) === sp.n;
+  });
+  return before - printQueue.length;
+}
+function slotPrint(mode) {
+  const specs = slotSpecs(slotRead(), mode);
+  if (!specs.length) { toast('Aucune étiquette à imprimer'); return; }
+  printSpecs(specs);
+}
+function slotQueue(mode) {
+  const r = slotRead();
+  if (!r.entries.length) { toast('Aucun rayon reconnu'); return; }
+  const removed = slotPurge(r.entries);
+  if (removed) { queueSave(); queueRender(); }
+  specCanvases(slotSpecs(r, mode), items => queueAdd(items, removed));
+}
+const slotEsc = t => t.replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' })[c]);
+function slotRender() {
+  const text = $('SLOT-text').value;
+  try { localStorage.setItem(SLOT_KEY, text); } catch(e) {}
+  const r = slotParse(text), n = r.entries.reduce((a, e) => a + e.sizes.length, 0);
+  $('slot-sum').textContent = r.entries.length ? plural(n, 'étiquette') : text.trim() ? 'Aucun rayon reconnu' : 'Aucun message';
+  $('slot-sum2').textContent = r.entries.length ? plural(r.entries.length, 'rayon') : '';
+  $('slot-list').innerHTML = r.entries.map(e => `<div class="slot-card">
+      <div class="slot-head"><code style="color:var(${CFG.zones[e.z].color})">${e.base}</code>
+        <span>${e.date ? e.date.label : 'date du jour'}${e.msgs > 1 ? ' · mis à jour' : ''}</span></div>
+      ${e.sizes.length
+        ? `<div class="slot-chips">${e.sizes.map(s => `<span class="slot-chip">-${s.sec} · ${s.cm} cm</span>`).join('')}</div>`
+        : '<div class="slot-none">Aucune taille : pas d\'étiquette</div>'}
+    </div>`).join('')
+    + (r.bad.length ? `<div class="slot-bad">⚠ Ignoré :<br>${r.bad.map(slotEsc).join('<br>')}</div>` : '');
+  $('slot-btns').hidden = !r.entries.length;
+}
+// 📋 Coller : le presse-papier est ajouté à la fin du texte (plusieurs copies à la suite)
+async function slotPaste() {
+  const ta = $('SLOT-text');
+  try {
+    const t = await navigator.clipboard.readText();
+    if (!t.trim()) { toast('Presse-papier vide'); return; }
+    ta.value = ta.value.trim() ? ta.value.replace(/\s*$/, '\n\n') + t : t;
+    slotRender();
+  } catch(e) { ta.focus(); toast('Collez dans la zone de texte (appui long → Coller)'); }
+}
+function slotClear() {
+  if (!$('SLOT-text').value) return;
+  $('SLOT-text').value = '';
+  slotRender();
+}
 
 // ── PARTAGE PAR LIEN ────────────────────────────────────
 // Le lien transporte les recettes des étiquettes dans son fragment #,
@@ -2537,10 +2761,10 @@ async function queueImportLink(link) {
   if (!specs.length) { toast('Lien de partage illisible'); return 0; }
   let added = 0, dup = 0;
   for (const sp of specs) {
-    if (queueHas(sp)) { dup++; continue; }
-    const cv = await new Promise(ok => specCanvas(sp, ok));
-    if (queuePush(sp, cv)) added++;
+    const cv = await new Promise(ok => specCanvas(sp, ok)), t = queueTake(sp, cv);
+    if (t === 'added') added++; else if (t === 'dup' || t === 'old') dup++;
   }
+  queuePrune();
   queueSave(); queueRender();
   toast(added + ' étiquette(s) importée(s)' + (dup ? ' · ' + dup + ' doublon(s) ignoré(s)' : ''));
   if (added || dup) queueOpen();
@@ -2605,6 +2829,7 @@ function buildZone(z) {
         <button class="note-clear" onclick="clearLocNote('${z}')" title="Effacer la note" aria-label="Effacer la note">✕</button>
       </div>
       ${makePreview('preview-'+z, col, 'Localisation')}
+      ${makePreview('preview-'+z+'-base', col, 'Sans section').replace('class="preview-loc"', 'class="preview-loc preview-sub"')}
       <div class="live-barcode-wrap loc-live"><div id="live-${z}-loc"></div><div class="live-note" id="live-${z}-note"></div></div>
       <div style="display:flex;gap:8px;margin-top:12px">
         ${z !== 'FROZEN' ? `<button onclick="printLoc('${z}')" class="btn-print" style="flex:1;padding:12px;border:none;border-radius:10px;background:var(--border);color:var(--text);font-family:var(--sans);font-size:.9rem;font-weight:700;cursor:pointer">🖨 Replenishment</button>` : ''}
@@ -2773,17 +2998,18 @@ window.addEventListener('load', () => {
   const jb = document.createElement('button');
   jb.className = 'tab tab-icon'; jb.dataset.zone = 'JOUR';
   jb.onclick = () => switchZone('JOUR');
-  jb.textContent = '📋'; jb.title = 'Tâches du jour : Visual BDD et Count Buffer';
+  jb.textContent = '📋'; jb.title = 'Tâches du jour : Visual BDD';
   mainTabs.appendChild(jb);
 
   const icons = { CALC:'🧮 Calculatrice', SCAN:'📷 Scan' };
-  [['OVERFLOW','O'],['RC','R'],['CONSOLIDATION','CO'],['LIBRE','L'],['CALC','CA'],['SCAN','SC']].forEach(([z,d]) => {
+  [['OVERFLOW','O'],['RC','R'],['CONSOLIDATION','CO'],['SLOT','SL'],['LIBRE','L'],['CALC','CA'],['SCAN','SC']].forEach(([z,d]) => {
     const b = document.createElement('button');
     b.className = 'tab'; b.dataset.zone = z;
     b.onclick = () => switchZone(z);
-    b.innerHTML = icons[z] || `<span class="dot dot-${d}"></span> ${z==='LIBRE' ? 'Libre - Free Barcode' : z[0]+z.slice(1).toLowerCase()}`;
+    b.innerHTML = icons[z] || `<span class="dot dot-${d}"></span> ${z==='LIBRE' ? 'Libre - Free Barcode' : z==='SLOT' ? 'Slotting' : z[0]+z.slice(1).toLowerCase()}`;
     if (z === 'SCAN') b.title = 'Scanner une étiquette';
-    (['OVERFLOW','RC','CONSOLIDATION'].includes(z) ? subTabs : toolTabs).appendChild(b);
+    if (z === 'SLOT') b.title = 'Étiquettes depuis les messages Slack du slotting';
+    (['OVERFLOW','RC','CONSOLIDATION','SLOT'].includes(z) ? subTabs : toolTabs).appendChild(b);
   });
 
   // Build zone HTML
@@ -2801,6 +3027,9 @@ window.addEventListener('load', () => {
   updateRC();
   renderQR('live-CONSOLIDATION', CFG.conso.qr);
   renderConsoA4();
+  // Slotting : le texte collé reste d'une visite à l'autre
+  try { $('SLOT-text').value = localStorage.getItem(SLOT_KEY) || ''; } catch(e) {}
+  slotRender();
 
 
   // File d'impression (locale à cet appareil)
