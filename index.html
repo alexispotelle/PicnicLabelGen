@@ -59,6 +59,12 @@ const CFG = {
   // de partage y renvoient. Vide = l'adresse de la page, si elle est en ligne.
   appUrl: '',
 
+  // ── PRODUITS (onglet Fleg, à gauche de Libre) ──────────
+  // Liste lue dans produits.json, à côté de index.html : [{ article, reference, description, code }, …]
+  // qr  : ce que contient le QR code de l'étiquette · 'code' = l'EAN, 'reference' = la référence
+  // max : résultats affichés au plus (au-delà, la recherche est à préciser)
+  produits: { fichier:'produits.json', qr:'code', max:50 },
+
   // ── TÂCHES DU JOUR (onglet 📋) ─────────────────────────
   // Une ligne par jour. Un jour absent (ici le dimanche) = rien à faire ce jour-là.
   // Visual BDD : date du délai = date du jour + delai (delaiDefaut si la ligne n'a pas de delai).
@@ -88,7 +94,7 @@ const CFG = {
 
 :root {
   --ambiant:#f59e0b; --chill:#38bdf8; --frozen:#a78bfa;
-  --overflow:#34d399; --rc:#fb7185; --consolidation:#f97316; --libre:#e879f9; --put:#fbbf24; --buf:#818cf8; --calc:#06b6d4; --jour:#a3e635; --slot:#ecb22e;
+  --overflow:#34d399; --rc:#fb7185; --consolidation:#f97316; --libre:#e879f9; --put:#fbbf24; --buf:#818cf8; --calc:#06b6d4; --jour:#a3e635; --slot:#ecb22e; --prod:#2dd4bf;
   --mono:'Share Tech Mono',monospace; --sans:'Exo 2',sans-serif;
   --bg:#0a0c0f; --panel:#111318; --border:#1e2330;
   --text:#e2e8f0; --muted:#4a5568; --input-bg:#0a0c0f;
@@ -137,10 +143,11 @@ h1 span{font-weight:300}
 .tab.active[data-zone="SCAN"]{background:rgba(226,232,240,.12);color:var(--text)}
 .tab.active[data-zone="JOUR"]{background:rgba(163,230,53,.15);color:var(--jour)}
 .tab.active[data-zone="SLOT"]{background:rgba(236,178,46,.15);color:var(--slot)}
+.tab.active[data-zone="PROD"]{background:rgba(45,212,191,.15);color:var(--prod)}
 .tab-icon{flex:0 0 56px}
 .dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
 .dot-A{background:var(--ambiant)}.dot-C{background:var(--chill)}.dot-F{background:var(--frozen)}
-.dot-O{background:var(--overflow)}.dot-R{background:var(--rc)}.dot-CO{background:var(--consolidation)}.dot-L{background:var(--libre)}.dot-CA{background:var(--calc)}.dot-SL{background:var(--slot)}
+.dot-O{background:var(--overflow)}.dot-R{background:var(--rc)}.dot-CO{background:var(--consolidation)}.dot-L{background:var(--libre)}.dot-CA{background:var(--calc)}.dot-SL{background:var(--slot)}.dot-PR{background:var(--prod)}
 .calc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
 .calc-btn{padding:0;min-height:56px;border:1px solid var(--border);border-radius:10px;background:var(--panel);color:var(--text);font-family:var(--mono);font-size:1.2rem;font-weight:700;cursor:pointer;transition:background .15s}
 .calc-btn:active{background:var(--border)}
@@ -192,6 +199,24 @@ h1 span{font-weight:300}
 .slot-chip{padding:6px 10px;border:1px solid var(--border);border-radius:8px;font-family:var(--mono);font-size:.9rem;font-weight:700}
 .slot-none{color:var(--muted);font-size:.8rem}
 .slot-bad{margin-top:10px;color:var(--rc);font-family:var(--mono);font-size:.75rem;line-height:1.5;word-break:break-word}
+/* PRODUITS : recherche dans produits.json → étiquette QR */
+.prod-search .field{flex:1 1 auto}
+#PROD-q::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+.prod-file{display:flex;align-items:center;justify-content:center}
+.prod-file[hidden]{display:none}
+.prod-status{margin:-4px 0 12px;font-size:.75rem;color:rgba(226,232,240,.55)}
+.prod-status.bad{color:var(--rc)}
+.live-barcode-wrap.prod-live{padding:8px;min-height:0}
+.prod-live canvas{width:100%;height:auto}
+.prod-list{display:flex;flex-direction:column;gap:6px}
+#prod-sel:not([hidden]) + .prod-list:not(:empty){margin-top:16px;padding-top:12px;border-top:1px solid var(--border)}
+.prod-item{display:block;width:100%;text-align:left;background:var(--input-bg);border:1px solid var(--border);border-radius:10px;
+  padding:9px 12px;color:var(--text);font-family:var(--sans);cursor:pointer;min-height:44px}
+.prod-item:active{opacity:.7}
+.prod-item.active{border-color:var(--prod);background:rgba(45,212,191,.08)}
+.prod-item strong{display:block;font-family:var(--mono);font-size:.9rem;letter-spacing:.02em}
+.prod-item span{display:block;margin-top:2px;font-size:.78rem;color:rgba(226,232,240,.6)}
+.prod-item code{display:block;margin-top:3px;font-family:var(--mono);font-size:.75rem;color:var(--prod)}
 
 /* PREVIEW */
 .preview-loc{background:var(--input-bg);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:14px;display:flex;flex-direction:column;gap:3px}
@@ -424,6 +449,43 @@ h1 span{font-weight:300}
     </div>
   </div>
 
+  <!-- PRODUITS : étiquettes QR des produits de produits.json (réglages dans CFG.produits) -->
+  <div class="zone-section" id="section-PROD">
+    <div class="form-panel">
+      <div class="scan-open"><button class="btn-q scan-btn" id="scan-btn-PROD" onclick="scanToggle('PROD')">📷 Scanner le produit</button></div>
+      <div class="scan-host" id="scan-host-PROD" hidden></div>
+      <div class="form-grid prod-search">
+        <div class="field"><label for="PROD-q">Référence, article ou description</label>
+          <input type="search" id="PROD-q" placeholder="ex : 10087290, avocat bio…" autocomplete="off" spellcheck="false"
+            enterkeyhint="search" oninput="prodSearch()">
+        </div>
+        <button class="note-clear" onclick="prodClear()" title="Effacer la recherche" aria-label="Effacer la recherche">✕</button>
+        <label class="note-clear prod-file" id="prod-file" title="Choisir le fichier produits.json" hidden>📂<input type="file" accept=".json,application/json" onchange="prodFile(this)" hidden></label>
+      </div>
+      <div class="prod-status" id="prod-status">Chargement des produits…</div>
+      <div id="prod-sel" hidden>
+        <div class="preview-loc"><span id="prod-qr-label">QR code</span><code id="preview-PROD" style="color:var(--prod)"></code></div>
+        <div class="live-barcode-wrap prod-live" id="live-PROD"></div>
+        <div style="display:flex;gap:8px;margin-top:12px">
+          <button onclick="printProd()" class="btn-print" style="flex:1;padding:12px;border:none;border-radius:10px;background:var(--border);color:var(--text);font-family:var(--sans);font-size:.9rem;font-weight:700;cursor:pointer">🖨 Imprimer</button>
+        </div>
+        <div class="btn-row">
+          <button class="btn-q" onclick="queueProd()">＋🖨</button>
+        </div>
+      </div>
+      <div class="prod-list" id="prod-list"></div>
+      <div id="prod-all" hidden>
+        <div class="all-head"><strong id="prod-all-n"></strong><span>une étiquette par produit</span></div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button onclick="printProdAll()" class="btn-print" style="flex:1;padding:12px;border:none;border-radius:10px;background:var(--border);color:var(--text);font-family:var(--sans);font-size:.9rem;font-weight:700;cursor:pointer">🖨 Imprimer</button>
+        </div>
+        <div class="btn-row">
+          <button class="btn-q" onclick="queueProdAll()">＋🖨</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- CALC -->
   <div class="zone-section" id="section-CALC">
     <div class="form-panel">
@@ -639,6 +701,8 @@ function renderQR(id, code) {
 const $ = id => document.getElementById(id);
 const val = id => $(id) ? $(id).value : '';
 const pad = (n, l) => String(parseInt(n) || 1).padStart(l, '0');
+// Texte inséré dans du HTML (noms de produits, file d'impression) : affiché tel quel
+const htmlEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 
 // Localisation sans la section : <P>-<allée>-<étagère 3c>-<rayon 2c>
 function locBase(z) {
@@ -816,7 +880,7 @@ function printLibre() {
 }
 // ── SPECS D'ÉTIQUETTE ───────────────────────────────────
 // Une étiquette se résume à {k: type, c: code} (+ t1/t2 pour Libre, + n la note d'une localisation
-// et d sa date d'ajout).
+// et d sa date d'ajout ; produit 'pr' : t1 l'article, t2 la description, r la référence, e l'EAN).
 // Tout le rendu part de cette recette : c'est ce qui permet de la
 // partager par lien et de la régénérer à l'identique ailleurs.
 const withNote      = (spec, n, d) => n ? (d ? { ...spec, n, d } : { ...spec, n }) : spec;
@@ -864,9 +928,11 @@ function specCanvas(spec, cb) {
   if (spec.k === 'bp') return bufPalletCanvas(spec.c, cb);
   if (spec.k === 'co') return consoA4Canvas(spec.c, cb);
   if (spec.k === 'li') return libreCanvasQR(spec, cb);
+  if (spec.k === 'pr') return prodCanvas(spec, cb);
   return qrWithLabelCanvas(spec.c, cb);
 }
 function specName(spec) {
+  if (spec.k === 'pr') return (spec.t1 || spec.t2 || spec.c) + (spec.r ? ' · ' + spec.r : '');
   if (spec.k === 'lr') return spec.c + ' · Repl' + (spec.n ? ' · ' + spec.n : '') + (spec.d ? ' · ' + spec.d : '');
   if (spec.k === 'lp' || spec.k === 'lq') return spec.c + (spec.k === 'lq' ? ' · Pick QR' : ' · Pick') + (spec.n ? ' · ' + spec.n : '') + (spec.d ? ' · ' + spec.d : '');
   if (spec.k === 'pa') return spec.c + ' · A4';
@@ -2340,18 +2406,21 @@ function queueLoad() {
 }
 // File triée par code, chiffres comparés en nombres (…-2 avant …-10) ;
 // même code : Repl puis Pick, comme une paire Dual
-const QUEUE_KINDS = ['lr','lp','lq','pu','pa','be','q','bp','co','np','li'];
+const QUEUE_KINDS = ['lr','lp','lq','pu','pa','be','q','bp','co','np','li','pr'];
 // Put Section : on trie sur <P>-PUT-<lettre>-<numéro> pour que toute une lettre se suive
 // (R1, R2, R3… puis T1, T2…) là où le code met le numéro en premier.
 const PUT_SORT_RE = /^(.*-PUT)-([^-]+)-([^-]+)$/;
 function queueSortKey(i) {
+  if (i.spec && i.spec.k === 'pr') return i.spec.t1 || i.spec.c || '';   // produits : par article
   const c = (i.spec && i.spec.k !== 'li' && i.spec.c) || i.name || '';
   const m = i.spec && (i.spec.k === 'pu' || i.spec.k === 'pa') && c.match(PUT_SORT_RE);
   return m ? `${m[1]}-${m[3]}-${m[2]}` : c;
 }
 function queueSort() {
   const rank = i => { const r = QUEUE_KINDS.indexOf(i.spec && i.spec.k); return r < 0 ? QUEUE_KINDS.length : r; };
-  printQueue.sort((a, b) => queueSortKey(a).localeCompare(queueSortKey(b), 'fr', { numeric:true, sensitivity:'base' })
+  const prod = i => i.spec && i.spec.k === 'pr' ? 1 : 0;   // les produits ensemble, après les autres étiquettes
+  printQueue.sort((a, b) => prod(a) - prod(b)
+                         || queueSortKey(a).localeCompare(queueSortKey(b), 'fr', { numeric:true, sensitivity:'base' })
                          || rank(a) - rank(b));
 }
 function queueHas(spec) { const k = specKey(spec); return printQueue.some(i => i.spec && specKey(i.spec) === k); }
@@ -2452,7 +2521,7 @@ function queueRender() {
   $('queue-count2').textContent = '(' + n + ')';
   $('queue-fab').classList.toggle('show', n > 0);
   $('queue-list').innerHTML = n
-    ? printQueue.map(i => `<div class="queue-item"><img src="${i.img}" alt=""><span>${i.name}</span><button onclick="queueRemove('${i.id}')" title="Retirer">✕</button></div>`).join('')
+    ? printQueue.map(i => `<div class="queue-item"><img src="${i.img}" alt=""><span>${htmlEsc(i.name)}</span><button onclick="queueRemove('${i.id}')" title="Retirer">✕</button></div>`).join('')
     : '<div class="queue-empty">File vide</div>';
 }
 function queueOpen()  { $('queue-overlay').classList.add('open'); }
@@ -2486,6 +2555,204 @@ function queueBufEtagLot(z)   { queueSpecs(specsBufEtagAll(z, CFG.bufEtagLot)); 
 function queueBufPallet(z)    { queueSpec(specBufPallet(z)); }
 function queueLibre()         { queueSpec(specLibre()); }
 function queueConso(n)        { queueSpec(specConso(n)); }
+
+// ── PRODUITS ────────────────────────────────────────────
+// produits.json (CFG.produits.fichier) : [{ article, reference, description, code (EAN) }, …], lu à l'ouverture.
+// Un seul champ de recherche, sur la référence, l'article, la description et l'EAN : chaque mot tapé doit
+// s'y trouver, majuscules et accents ignorés (« creme bio » trouve « Crème … Bio »).
+// La dernière liste lue reste sur l'appareil : hors ligne, ou page ouverte en local (file://, où le
+// navigateur refuse de lire le fichier), on la reprend, ou on choisit le fichier avec 📂.
+const PROD_KEY = 'labelgen-produits-v1';
+let PRODUITS = [], prodHits = [], prodSel = null, prodFrom = 'chargement';  // prodFrom : 'serveur', 'fichier', 'appareil', '' (aucune liste)
+const prodNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+
+// Contenu de produits.json → la liste retenue (une ligne sans référence ni EAN est ignorée), par article
+function prodPrep(list) {
+  return (Array.isArray(list) ? list : []).map(p => ({
+    article: String(p?.article ?? '').trim(), reference: String(p?.reference ?? '').trim(),
+    description: String(p?.description ?? '').trim(), code: String(p?.code ?? '').trim(),
+  })).filter(p => p.reference || p.code)
+    .map(p => ({ ...p, a: prodNorm(p.article), s: prodNorm([p.reference, p.article, p.description, p.code].join(' ')) }))
+    .sort((x, y) => x.article.localeCompare(y.article, 'fr', { numeric:true }));
+}
+// Remplace la liste ; lue depuis un fichier, elle est gardée sur l'appareil → false si elle est vide
+function prodUse(list, from) {
+  const ps = prodPrep(list);
+  if (!ps.length) return false;
+  PRODUITS = ps; prodFrom = from; prodSel = null;
+  if (from !== 'appareil') try { localStorage.setItem(PROD_KEY, JSON.stringify(list)); } catch(e) {}
+  return true;
+}
+async function prodLoad() {
+  try {
+    const r = await fetch(CFG.produits.fichier, { cache:'no-cache' });
+    if (!r.ok) throw new Error(r.status);
+    prodUse(await r.json(), 'serveur');
+  } catch(e) {}
+  if (!PRODUITS.length) {
+    try { prodUse(JSON.parse(localStorage.getItem(PROD_KEY)), 'appareil'); } catch(e) {}
+    if (!PRODUITS.length) prodFrom = '';
+  }
+  prodSearch();
+}
+// 📂 : produits.json choisi à la main ; une liste illisible ne remplace pas celle déjà là
+function prodFile(input) {
+  const f = input.files && input.files[0];
+  input.value = '';
+  if (!f) return;
+  f.text().then(t => {
+    if (!prodUse(JSON.parse(t), 'fichier')) throw new Error('vide');
+    toast(plural(PRODUITS.length, 'produit') + ' chargé' + (PRODUITS.length > 1 ? 's' : ''));
+    prodSearch();
+  }).catch(() => toast('Fichier illisible : une liste JSON de produits est attendue'));
+}
+
+// Produits où se trouve chaque mot tapé : d'abord la référence ou l'EAN exacts, puis ceux qui commencent
+// par la saisie (référence, EAN, puis article), le reste par ordre alphabétique de l'article
+function prodFind(q) {
+  q = prodNorm(q);
+  if (!q) return [];
+  const words = q.split(' ');
+  const rank = p => p.reference === q || p.code === q ? 0
+    : p.reference.startsWith(q) || p.code.startsWith(q) ? 1
+    : p.a.startsWith(q) ? 2 : 3;
+  return PRODUITS.filter(p => words.every(w => p.s.includes(w)))
+    .map(p => [rank(p), p]).sort((x, y) => x[0] - y[0]).map(x => x[1]);   // tri stable : l'ordre alphabétique reste
+}
+function prodSearch() {
+  const q = prodNorm($('PROD-q').value), hits = prodFind(q), max = CFG.produits.max, n = PRODUITS.length;
+  prodHits = hits.slice(0, max);
+  // un seul résultat, ou la référence / l'EAN tapés en entier : ce produit est choisi d'office
+  if (hits.length === 1 || (hits[0] && (hits[0].reference === q || hits[0].code === q))) prodSel = hits[0];
+  else if (!prodHits.includes(prodSel)) prodSel = null;
+
+  const st = $('prod-status');
+  st.classList.toggle('bad', !n && prodFrom !== 'chargement');
+  st.textContent = prodFrom === 'chargement' ? 'Chargement des produits…'
+    : !n ? `Liste des produits introuvable${location.protocol === 'file:' ? ' (page ouverte en local)' : ''} : choisissez ${CFG.produits.fichier} avec 📂`
+    : !q ? plural(n, 'produit') + (prodFrom === 'appareil' ? ' · liste enregistrée sur cet appareil' : '')
+    : !hits.length ? 'Aucun produit trouvé'
+    : plural(hits.length, 'produit') + ' trouvé' + (hits.length > 1 ? 's' : '')
+      + (hits.length > max ? ` · les ${max} premiers, précisez la recherche` : '');
+  $('prod-file').hidden = prodFrom === 'serveur' || prodFrom === 'chargement';
+
+  $('prod-list').innerHTML = prodHits.map(p => `<button class="prod-item${p === prodSel ? ' active' : ''}" data-i="${PRODUITS.indexOf(p)}" onclick="prodPick(${PRODUITS.indexOf(p)})">`
+    + `<strong>${htmlEsc(p.article || p.description)}</strong>${p.article && p.description ? `<span>${htmlEsc(p.description)}</span>` : ''}`
+    + `<code>${[p.reference && 'Réf ' + p.reference, p.code && 'EAN ' + p.code].filter(Boolean).map(htmlEsc).join(' · ')}</code></button>`).join('');
+  $('prod-all').hidden = prodHits.length < 2;
+  $('prod-all-n').textContent = `Tous les résultats (${prodHits.length})`;
+  prodShow();
+}
+function prodPick(i) {
+  prodSel = PRODUITS[i] || null;
+  document.querySelectorAll('#prod-list .prod-item').forEach(b => b.classList.toggle('active', +b.dataset.i === i));
+  prodShow();
+  $('prod-sel').scrollIntoView({ block:'nearest', behavior:'smooth' });
+}
+function prodClear() { $('PROD-q').value = ''; prodSearch(); $('PROD-q').focus(); }
+
+// Recette de l'étiquette : tout son texte y est, elle se refait à l'identique sans la liste (lien de partage)
+const prodSpec = p => ({ k:'pr', c:CFG.produits.qr === 'reference' ? p.reference || p.code : p.code || p.reference,
+                         r:p.reference, e:p.code, t1:p.article, t2:p.description });
+// Aperçu du produit choisi : l'étiquette telle qu'elle sera imprimée
+function prodShow() {
+  const box = $('prod-sel'), run = prodShow.run = (prodShow.run || 0) + 1;
+  box.hidden = !prodSel;
+  if (!prodSel) return;
+  const sp = prodSpec(prodSel);
+  $('preview-PROD').textContent = sp.c;
+  specCanvas(sp, cv => {
+    if (run !== prodShow.run) return;              // un autre produit a été choisi entre-temps
+    const w = $('live-PROD'); w.innerHTML = '';
+    if (cv) w.appendChild(cv);
+  });
+}
+function printProd()    { if (prodSel) specCanvas(prodSpec(prodSel), cv => { if (cv) printCanvas(cv); }); }
+function queueProd()    { if (prodSel) queueSpec(prodSpec(prodSel)); }
+function printProdAll() { if (prodHits.length) printSpecs(prodHits.map(prodSpec)); }
+function queueProdAll() { if (prodHits.length) queueSpecs(prodHits.map(prodSpec)); }
+
+// Étiquette produit : le QR à gauche ; à droite l'article en grand, la description, puis la référence
+// (l'EAN n'est pas écrit : il est dans le QR).
+// Largeur fixe : toutes les étiquettes produit ont le même format ; un texte long rapetisse ou passe sur 2 lignes.
+const PROD_TEXT_W = 1100;   // largeur du texte, en pixels du canvas (QR : 450)
+// Texte sur 1 ligne, ou sur 2 (coupé entre deux mots) si cela le grossit nettement
+// → { size, lines } : la plus grande taille de police qui tient dans maxW, maxSize au plus
+function prodFit(ctx, text, maxW, maxSize, maxLines) {
+  text = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!text) return { size: 0, lines: [] };
+  const fit = ls => Math.min(maxSize, ...ls.map(l => maxW / textBox(ctx, l, 100).w * 100));
+  const one = { size: fit([text]), lines: [text] }, w = text.split(' ');
+  let two = null;
+  if (maxLines > 1 && one.size < maxSize) for (let i = 1; i < w.length; i++) {
+    const ls = [w.slice(0, i).join(' '), w.slice(i).join(' ')], s = fit(ls);
+    if (!two || s > two.size) two = { size: s, lines: ls };
+  }
+  const best = two && two.size > one.size * 1.2 ? two : one;
+  return { size: Math.floor(best.size), lines: best.lines };
+}
+function prodCanvas(spec, cb) {
+  if (!spec.c) { cb(null); return; }
+  const scale = 3, pad = 14 * scale, qr = 150 * scale, gutter = 24 * scale, W = PROD_TEXT_W, H = qr;
+  const LEAD = 0.22, GAP = H * 0.07;     // interligne (part de la taille) · écart entre deux blocs
+  const tmp = document.createElement('canvas').getContext('2d');
+  const foot = spec.r ? 'Réf ' + spec.r : '';
+  // [texte, taille max (part de la hauteur du QR), lignes au plus]
+  const rows = [[spec.t1, 0.21, 2], [spec.t2, 0.12, 2], [foot, 0.12, 1]]
+    .map(([t, m, n]) => prodFit(tmp, t, W, H * m, n)).filter(r => r.lines.length);
+  // hauteur d'une ligne : celle des glyphes à cette taille (« Hg » : majuscule et jambage)
+  const glyph = r => textBox(tmp, 'Hg', r.size);
+  const rowH = r => { const g = glyph(r); return r.lines.length * (g.a + g.d) + (r.lines.length - 1) * r.size * LEAD; };
+  const blockH = () => rows.reduce((h, r) => h + rowH(r), 0) + GAP * Math.max(0, rows.length - 1);
+  // trop haut pour le QR : tout le texte rapetisse d'autant
+  if (blockH() > H) {
+    const k = (H - GAP * (rows.length - 1)) / (blockH() - GAP * (rows.length - 1));
+    rows.forEach(r => r.size = Math.floor(r.size * k));
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = pad * 2 + qr + gutter + W; canvas.height = pad * 2 + H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const render = src => {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(src, pad, pad, qr, qr);
+    ctx.fillStyle = '#000'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    const x = pad + qr + gutter;
+    let y = pad + (H - blockH()) / 2;
+    rows.forEach(r => {
+      const g = glyph(r);
+      ctx.font = `bold ${r.size}px monospace`;
+      r.lines.forEach((l, i) => { ctx.fillText(l, x, y + g.a); y += g.a + g.d + (i < r.lines.length - 1 ? r.size * LEAD : 0); });
+      y += GAP;
+    });
+    cb(canvas);
+  };
+  specQR(spec.c, 150, src => { if (src) render(src); else cb(null); });
+}
+
+// 📷 du formulaire : le code-barres du produit (si le navigateur sait le lire), le QR d'une étiquette produit,
+// ou sa référence / son EAN lus en chiffres. Seul un produit de la liste est retenu ; un EAN lu avec un 0
+// de plus devant (UPC-A lu en EAN-13), ou de moins, est le même.
+const prodNum = s => s.replace(/^0+/, '');
+function prodByNum(text) {
+  const d = String(text || '').replace(/\s/g, '');
+  if (!/^\d{8,14}$/.test(d)) return null;
+  return PRODUITS.find(p => (p.reference && prodNum(p.reference) === prodNum(d)) || (p.code && prodNum(p.code) === prodNum(d))) || null;
+}
+SCAN_READERS.PROD = {
+  hint: 'Cadrez le code-barres ou la référence du produit', chars: '0123456789',
+  parse: lines => scanTextLines(lines, t => { const p = prodByNum(t); return p && { prod: p }; }),
+  code: t => { const p = prodByNum(t); return p && { prod: p, used: [] }; },
+  key: r => r.prod ? r.prod.reference || r.prod.code : '',
+  fill: r => {
+    if (!r.prod) return false;
+    scanClose();
+    $('PROD-q').value = r.prod.reference || r.prod.code;
+    prodSearch();
+    toast('Lu : ' + (r.prod.article || r.prod.reference || r.prod.code));
+    return true;
+  },
+};
 
 // ── SLOTTING (messages Slack) ───────────────────────────
 // On colle les messages du canal slotting, par exemple :
@@ -2664,8 +2931,10 @@ function queueEncode() {
   const specs = printQueue.map(i => i.spec).filter(Boolean);
   if (!specs.length) return '';
   // la note d'une localisation en 3e champ et sa date en 4e, seulement si elles existent : une version précédente les ignore
+  // un produit emporte tout son texte : l'autre poste refait l'étiquette sans avoir la liste des produits
   const body = specs.map(sp => sp.k === 'li'
     ? ['li', e(sp.c), e(sp.t1), e(sp.t2)].join('~')
+    : sp.k === 'pr' ? ['pr', e(sp.c), e(sp.r), e(sp.e), e(sp.t1), e(sp.t2)].join('~')
     : [sp.k, e(sp.c)].concat(sp.n ? [e(sp.n)] : [], sp.n && sp.d ? [e(sp.d)] : []).join('~')).join('|');
   return '1|' + body;
 }
@@ -2676,6 +2945,7 @@ function queueDecode(text) {
   return parts.filter(Boolean).map(seg => {
     const f = seg.split('~');
     return f[0] === 'li' ? { k:'li', c:d(f[1]), t1:d(f[2]), t2:d(f[3]) }
+         : f[0] === 'pr' ? { k:'pr', c:d(f[1]), r:d(f[2]), e:d(f[3]), t1:d(f[4]), t2:d(f[5]) }
                          : withNote({ k:f[0], c:d(f[1]) }, ['lr','lp','lq'].includes(f[0]) && d(f[2]), d(f[3]));
   }).filter(sp => sp.c || sp.t1 || sp.t2);
 }
@@ -3002,13 +3272,14 @@ window.addEventListener('load', () => {
   mainTabs.appendChild(jb);
 
   const icons = { CALC:'🧮 Calculatrice', SCAN:'📷 Scan' };
-  [['OVERFLOW','O'],['RC','R'],['CONSOLIDATION','CO'],['SLOT','SL'],['LIBRE','L'],['CALC','CA'],['SCAN','SC']].forEach(([z,d]) => {
+  [['OVERFLOW','O'],['RC','R'],['CONSOLIDATION','CO'],['SLOT','SL'],['PROD','PR'],['LIBRE','L'],['CALC','CA'],['SCAN','SC']].forEach(([z,d]) => {
     const b = document.createElement('button');
     b.className = 'tab'; b.dataset.zone = z;
     b.onclick = () => switchZone(z);
-    b.innerHTML = icons[z] || `<span class="dot dot-${d}"></span> ${z==='LIBRE' ? 'Libre - Free Barcode' : z==='SLOT' ? 'Slotting' : z[0]+z.slice(1).toLowerCase()}`;
+    b.innerHTML = icons[z] || `<span class="dot dot-${d}"></span> ${z==='LIBRE' ? 'Libre - Free Barcode' : z==='SLOT' ? 'Slotting' : z==='PROD' ? 'Fleg' : z[0]+z.slice(1).toLowerCase()}`;
     if (z === 'SCAN') b.title = 'Scanner une étiquette';
     if (z === 'SLOT') b.title = 'Étiquettes depuis les messages Slack du slotting';
+    if (z === 'PROD') b.title = 'Fleg : étiquettes QR des produits';
     (['OVERFLOW','RC','CONSOLIDATION','SLOT'].includes(z) ? subTabs : toolTabs).appendChild(b);
   });
 
@@ -3030,7 +3301,9 @@ window.addEventListener('load', () => {
   // Slotting : le texte collé reste d'une visite à l'autre
   try { $('SLOT-text').value = localStorage.getItem(SLOT_KEY) || ''; } catch(e) {}
   slotRender();
-
+  // Produits : la liste se charge en arrière-plan (produits.json, sinon celle gardée sur l'appareil)
+  $('prod-qr-label').textContent = 'QR code · ' + (CFG.produits.qr === 'reference' ? 'Référence' : 'EAN');
+  prodLoad();
 
   // File d'impression (locale à cet appareil)
   queueLoad();
